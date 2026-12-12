@@ -1646,7 +1646,7 @@ details[open] > .section-disclosure-summary > i::before {
   display: flex;
   inset: 0;
   justify-content: center;
-  padding: clamp(54px, 6vw, 88px);
+  padding: clamp(68px, 6vw, 88px) clamp(76px, 6vw, 88px) 24px;
   position: fixed;
   z-index: 1000;
 }
@@ -1657,30 +1657,68 @@ details[open] > .section-disclosure-summary > i::before {
 
 .art-lightbox figure {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 12px;
   height: 100%;
   justify-items: center;
   margin: 0;
-  max-width: 100%;
+  min-width: 0;
   min-height: 0;
   width: 100%;
 }
 
+.lightbox-artwork {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  width: 100%;
+  place-items: center;
+}
+
 .art-lightbox img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  max-height: calc(100vh - 150px);
-  max-width: calc(100vw - 110px);
   object-fit: contain;
-  width: auto;
+}
+
+.art-lightbox img[data-artwork-image="loading"] { visibility: hidden; }
+.art-lightbox [data-artwork-feedback] {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  justify-items: center;
+  text-align: center;
+  color: #f4f2ed;
+}
+.art-lightbox [data-artwork-retry] {
+  min-height: 44px;
+  padding: 8px 16px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  cursor: pointer;
+}
+.art-lightbox [data-artwork-retry]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
 }
 
 .art-lightbox figcaption {
-  color: rgba(255, 255, 255, 0.66);
+  color: rgba(255, 255, 255, 0.78);
   display: grid;
   font-size: var(--fs-fine);
   gap: 4px;
   letter-spacing: 0.05em;
-  max-width: 70ch;
+  min-width: 0;
+  max-width: min(70ch, 100%);
+  max-height: min(32vh, 12rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
@@ -1696,6 +1734,7 @@ details[open] > .section-disclosure-summary > i::before {
 }
 
 .lightbox-close {
+  min-height: 44px;
   align-items: center;
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.42);
@@ -3495,12 +3534,11 @@ footer a {
   }
 
   .art-lightbox {
-    padding: 58px 14px 32px;
+    padding: 64px 14px calc(70px + env(safe-area-inset-bottom, 0px));
   }
 
-  .art-lightbox img {
-    max-height: calc(100vh - 125px);
-    max-width: calc(100vw - 28px);
+  .art-lightbox:has(.lightbox-next[hidden]) {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   .lightbox-close {
@@ -3510,7 +3548,7 @@ footer a {
 
   .lightbox-previous,
   .lightbox-next {
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     height: 44px;
     top: auto;
     transform: none;
@@ -10573,7 +10611,6 @@ html {
   .all-artist-columns > span:first-child {
     grid-column: 1 / span 2;
   }
-  .all-artist-columns > span:nth-child(3),
   .all-artist-profile {
     display: none;
   }
@@ -11933,8 +11970,38 @@ button.all-artist-school[aria-pressed="true"] {
     padding-block: 8px;
   }
 
+  /* On phones the four column controls become a single sorting toolbar. */
   #artist-workspace.is-artists-directory-workspace .all-artist-columns {
-    display: none;
+    display: flex;
+    gap: 0;
+    justify-content: space-between;
+    letter-spacing: 0.1em;
+  }
+
+  #artist-workspace.is-artists-directory-workspace .all-artist-sort,
+  #artist-workspace.is-artists-directory-workspace .all-artist-genre-index summary {
+    align-items: center;
+    display: flex;
+    gap: 3px;
+    padding: 0;
+    white-space: nowrap;
+  }
+
+  #artist-workspace.is-artists-directory-workspace .all-artist-column-resizer { display: none; }
+  #artist-workspace.is-artists-directory-workspace .all-artist-genre-index {
+    position: static;
+    transform: none;
+  }
+  #artist-workspace.is-artists-directory-workspace .all-artist-genre-menu {
+    width: 100%;
+    box-sizing: border-box;
+    max-height: min(18rem, 45dvh);
+    grid-template-columns: repeat(auto-fit, minmax(min(7.75rem, 100%), 1fr));
+    overscroll-behavior: contain;
+  }
+  #artist-workspace.is-artists-directory-workspace .all-artist-genre-option {
+    overflow-wrap: anywhere;
+    padding-inline: 8px;
   }
 
   #artist-workspace.is-artists-directory-workspace .all-artist-row {
@@ -13172,7 +13239,7 @@ button.all-artist-school[aria-pressed="true"] {
   --ink: #111110;
   --ink-soft: #46443f;
   --muted: #6f6a62;
-  --faint: #b9b4a9;
+  --faint: #736e66;
   --line: #e8e4dc;
   --line-dark: #ddd8ce;
   --green: #2c5d3f;
@@ -13529,14 +13596,12 @@ body::before {
   padding: 6px 2px 10px;
 }
 
-/* Column headings at the Applications app's checklist size and grey (10px,
-   #8f8a80). That grey is lighter than the 4.5:1 contrast used elsewhere for
-   small text; it is kept here because the user asked for an exact match. */
+/* Small labels use the same legible warm grey across workspaces. */
 #artist-workspace.is-artists-directory-workspace .all-artist-columns {
   background: #ffffff;
   border-bottom: 1px solid var(--ink);
   border-top: 1px solid var(--ink);
-  color: #8f8a80;
+  color: var(--g44-heading-grey);
   font-family: var(--font-ui);
   font-size: 0.625rem;
   font-weight: 600;
@@ -14198,7 +14263,7 @@ main#top :is(h2, h3, h4) {
   --g44-headline-size: clamp(1.625rem, 1.2rem + 1.1vw, 2rem);
   /* Section headings one step below: 19px up to 750px, 21px from 1,250px. */
   --g44-section-size: clamp(1.1875rem, 1rem + 0.4vw, 1.3125rem);
-  --g44-heading-grey: #8f8a80;
+  --g44-heading-grey: var(--muted);
 }
 
 /* Applications desk: the Artists tab's white page, hairlines, underlined
@@ -14563,41 +14628,91 @@ main#top .g44-research-programme .g44-editorial-story-title {
   letter-spacing: 0;
 }
 
-/* Phones: the eight tabs stood in four pinned rows, 177px of an 844px screen,
-   beside an empty column under Chat. Up to 760px they form one row that
-   scrolls sideways, and the bar scrolls away with the page. The right edge
-   fades so a cut-off tab reads as "more this way". Focused profiles no longer
-   need room for a pinned bar above them. */
+/* Keep whole workspace labels visible at each scroll stop. The same eight
+   controls can expand in place for people who prefer tapping to swiping. */
+.workspace-menu-toggle { display: none; }
+
 @media (max-width: 760px) {
   body .masthead-shell {
+    grid-template-columns: 56px minmax(0, 1fr);
     position: relative;
     top: auto;
   }
 
+  body .masthead-shell > .brand-masthead {
+    --workspace-slots: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: start;
+  }
+
+  body .masthead-shell .workspace-menu-toggle {
+    grid-area: 1 / 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  body .masthead-shell .workspace-menu-toggle::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  body .masthead-shell .workspace-menu-toggle[aria-expanded="true"]::after {
+    transform: translateY(2px) rotate(225deg);
+  }
+
   body .masthead-shell .workspace-nav {
+    grid-area: 1 / 1;
     display: flex;
     flex-wrap: nowrap;
     justify-content: flex-start;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    gap: 0;
+    width: 100%;
+    min-width: 0;
     overflow-x: auto;
     overscroll-behavior-x: contain;
-    padding-inline-end: 28px;
-    scroll-padding-inline-end: 28px;
+    scroll-snap-type: x mandatory;
     scrollbar-width: none;
   }
 
-  body .masthead-shell .workspace-nav::-webkit-scrollbar {
-    display: none;
-  }
+  body .masthead-shell .workspace-nav::-webkit-scrollbar { display: none; }
 
   body .masthead-shell .workspace-nav button,
   body .masthead-shell .workspace-nav button:nth-child(n + 5),
   body .masthead-shell .workspace-nav button:last-child:nth-child(odd) {
-    flex: 0 0 auto;
+    flex: 0 0 calc(100% / var(--workspace-slots));
     grid-column: auto;
-    padding-inline: 14px;
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 0;
+    letter-spacing: 0.1em;
+    font-size: 0.6875rem;
     white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
+  body .masthead-shell .workspace-menu-toggle[aria-expanded="true"] + .workspace-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+  body .masthead-shell button[aria-haspopup="dialog"][aria-controls] {
+    align-self: start;
+    height: 44px;
+    padding-inline: 0;
+    min-width: 56px;
+    width: 56px;
   }
 
   body :is(.all-artist-inline-profile, .all-artist-inline-card, .all-artist-inline-card h2) {
@@ -14690,7 +14805,7 @@ main#top .briefing-privacy-controls:not(:has(> button:not([hidden]), > span:not(
 /* Tablets: the Genres menu hung from its heading and ran up to 59px past the
    page at 768px (and 4px past it at 961px). From 761 to 1100px it hangs from
    the right end of the heading row instead, so it stays inside the column.
-   Phones hide the heading row. */
+   On phones the menu spans the toolbar. */
 @media (min-width: 761px) and (max-width: 1100px) {
   main#top #artist-workspace.is-artists-directory-workspace .all-artist-genre-index {
     position: static;
@@ -15778,53 +15893,19 @@ main#top .research-import-control input[type="file"]:disabled::file-selector-but
   opacity: 0.5;
 }
 
-/* Phones: after the tab row scrolled, a tab could stop cut in half at the
-   row's left edge, beside the pinned Chat button ("ART ADVISORS" read
-   "ADVISORS"). The row now comes to rest at the start of a tab, and where
-   the browser can tell how far the row has moved, the left edge fades like
-   the right one once there is something to the left; the right fade goes
-   at the end. */
-@property --g44-nav-fade-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --g44-nav-fade-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 28px;
-}
-
-@keyframes g44-nav-fade-start {
-  from { --g44-nav-fade-start: 0px; }
-  to { --g44-nav-fade-start: 28px; }
-}
-
-@keyframes g44-nav-fade-end {
-  from { --g44-nav-fade-end: 28px; }
-  to { --g44-nav-fade-end: 0px; }
-}
-
-@media (max-width: 760px) {
-  body .masthead-shell .workspace-nav {
-    padding-inline-end: calc(28px + var(--g44-nav-end-extra, 0px));
-    scroll-snap-type: x mandatory;
+@media (max-width: 365px) {
+  body .masthead-shell .workspace-nav button:nth-child(n) {
+    font-size: 0.625rem;
+    letter-spacing: 0.06em;
   }
-
-  body .masthead-shell .workspace-nav button {
-    scroll-snap-align: start;
-  }
-
-  @supports (animation-timeline: scroll()) {
-    body .masthead-shell .workspace-nav {
-      animation: g44-nav-fade-start linear both, g44-nav-fade-end linear both;
-      animation-range: 0px 28px, calc(100% - 28px) 100%;
-      animation-timeline: scroll(self inline), scroll(self inline);
-      -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--g44-nav-fade-start), #000 calc(100% - var(--g44-nav-fade-end)), transparent);
-      mask-image: linear-gradient(to right, transparent, #000 var(--g44-nav-fade-start), #000 calc(100% - var(--g44-nav-fade-end)), transparent);
-      scroll-padding-inline-start: 28px;
-    }
+}
+@media (min-width: 470px) and (max-width: 760px) {
+  body .masthead-shell > .brand-masthead { --workspace-slots: 3; }
+}
+@media (min-width: 590px) and (max-width: 760px) {
+  body .masthead-shell > .brand-masthead { --workspace-slots: 4; }
+  body .masthead-shell .workspace-menu-toggle[aria-expanded="true"] + .workspace-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -16255,12 +16336,9 @@ main#top .all-artist-discipline-more {
   }
 }
 
-/* Phones: an artist file opened inside the list sits right under its row,
-   which already shows the name and rating, so the file's header shows
-   neither again. Both stay for screen readers, and the heading structure is
-   unchanged. */
+/* Keep repeated identity fields out of the compact application header. */
 @media (max-width: 760px) {
-  main#top #artist-workspace :is(.all-artist-inline-profile, .all-artist-inline-card) :is(.g44-cabinet-title > h2, .g44-cabinet-grade) {
+  main#top #artist-workspace :is(.all-artist-inline-profile, .all-artist-inline-card) [data-cabinet-kind="application"] :is(.g44-cabinet-title > h2, .g44-cabinet-grade) {
     border: 0;
     clip: rect(0 0 0 0);
     clip-path: inset(50%);
@@ -17948,6 +18026,29 @@ main#top .curators-card > h4 + .curators-deep-list {
   margin-top: 0 !important;
 }
 
+/* A date or source label can be longer than the title. Base the layout
+   on the width of the entry, including in a two-column dossier. */
+main#top .curators-deep-list {
+  container-type: inline-size;
+}
+
+main#top .curators-deep-list > li {
+  grid-template-columns: fit-content(34%) minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+main#top .curators-deep-list > li > div > a {
+  text-wrap: balance;
+}
+
+@container (max-width: 420px) {
+  main#top .curators-deep-list > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-block: 12px;
+  }
+}
+
 /* Round 22, 12 December: the curator file's Research note, a closed
    disclosure at the end of the Source register in both versions. It looks
    like the file's other labels and the Art advisors sections: small tracked
@@ -18635,6 +18736,116 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   }
 }
 
+/* Artist controls share one line when saved searches are closed. */
+main#top .artist-list-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  min-width: 0;
+}
+main#top .artist-list-tools > #artist-saved-searches {
+  min-width: 0;
+  max-width: 100%;
+}
+main#top .artist-list-tools > #artist-saved-searches:has(details[open]) { flex-basis: 100%; }
+#artist-saved-searches details:not([open]) > .g44-saved-searches-body { display: none; }
+main#top .artist-list-tools .artist-filter-clear { flex: none; }
+@media (max-width: 480px) {
+  main#top .artist-list-tools:has(.artist-filter-clear:not([hidden])) #artist-saved-searches {
+    flex-basis: 100%;
+  }
+  main#top #artist-workspace .artist-list-tools:has(.artist-filter-clear:not([hidden])) .all-artist-result-bar {
+    margin-left: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  main#top .artist-list-tools .artist-filter-clear { font-size: .8125rem; }
+}
+main#top #artist-workspace .artist-list-tools .all-artist-result-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  margin-left: auto;
+  padding: 0;
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+main#top #artist-workspace .artist-list-tools .all-artist-result-bar > :empty { display: none; }
+main#top .artist-filter-clear {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  min-height: 44px;
+  padding: 0 2px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+main#top .all-artist-empty {
+  margin: 0;
+  padding: 32px 0;
+  border-bottom: 1px solid var(--line-dark);
+  color: var(--ink-soft);
+  font: 400 1.25rem/1.4 var(--serif);
+}
+main#top #artist-workspace :is(.all-artist-columns button, .all-artist-genre-index summary, .artist-filter-clear):focus-visible,
+body .masthead-shell button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+main#top #artist-workspace .all-artist-genre-option:focus-visible {
+  outline-color: white;
+  outline-offset: -4px;
+}
+main#top #artist-workspace .all-artist-genre-index > summary { gap: 5px; }
+@media (max-width: 760px) {
+  main#top #artist-workspace.is-artists-directory-workspace .all-artist-columns { letter-spacing: .1em; }
+  main#top #artist-workspace .artist-list-tools .all-artist-result-bar {
+    letter-spacing: 0.01em;
+    column-gap: 8px;
+    font-size: .75rem;
+  }
+  main#top #artist-saved-searches .g44-saved-searches > summary {
+    gap: 8px;
+    letter-spacing: .12em;
+    min-height: 44px;
+    font-size: .6875rem;
+  }
+  main#top #artist-workspace.is-artists-directory-workspace .all-artist-row {
+    min-height: 0;
+    padding-block: 4px;
+    row-gap: 0;
+  }
+  main#top #artist-workspace.is-artists-directory-workspace .all-artist-row :is(.all-artist-discipline, .all-artist-discipline-more, .all-artist-school) {
+    padding-block: 0;
+  }
+  main#top #artist-workspace.is-artists-directory-workspace .all-artist-rating,
+  main#top .curators-priority { font-size: 1.0625rem; }
+  main#top .curators-priority { color: var(--ink-soft); }
+}
+
+/* Opening a record places the identity directly below the workspace bar. */
+main#top #artist-workspace :is(.all-artist-inline-profile, [data-unified-profile-focus]) {
+  scroll-margin-top: 56px;
+}
+@media (min-width: 761px) and (max-width: 1179px) {
+  main#top #artist-workspace :is(.all-artist-inline-profile, [data-unified-profile-focus]) {
+    scroll-margin-top: 100px;
+  }
+}
+@media (max-width: 760px) {
+  main#top #artist-workspace :is(.all-artist-inline-profile, [data-unified-profile-focus]) {
+    scroll-margin-top: 12px;
+  }
+}
+
   .standalone-status { color: var(--muted); font-size: var(--fs-micro); }
   .row-detail[hidden] { display: none; }
   .all-artist-inline-scroll { max-height: none !important; overflow: visible !important; overscroll-behavior: auto !important; }
@@ -18667,6 +18878,8 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   .all-artist-fixed-portrait-frame > span { font-family: var(--serif); font-size: clamp(2.75rem, 7vw, 5rem); line-height: 1; letter-spacing: .04em; }
   .all-artist-fixed-portrait-frame [hidden] { display: none !important; }
   .all-artist-hero-carousel { box-sizing: border-box; min-width: 0; width: 100%; margin: 0; border: 1px solid var(--line); background: var(--surface); }
+  .all-artist-hero-carousel:only-child, .all-artist-empty-gallery:only-child { grid-column: 1 / -1; }
+  .all-artist-empty-gallery { margin: 0; padding-block: 12px; color: var(--muted); }
   .all-artist-hero-carousel:focus-visible { outline: 3px solid #b74d2f; outline-offset: 3px; }
   .all-artist-carousel-stage { width: 100%; }
   .all-artist-carousel-slide { display: block; width: 100%; margin: 0; }
@@ -18675,6 +18888,10 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   .all-artist-carousel-frame > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 50%; clip-path: none; transform: none; }
   .all-artist-carousel-frame > span { font-family: var(--serif); font-size: clamp(2.75rem, 7vw, 5rem); line-height: 1; letter-spacing: .04em; }
   .all-artist-carousel-frame [hidden] { display: none !important; }
+  .all-artist-carousel-frame img[data-artwork-image="loading"] { visibility: hidden; }
+  .all-artist-carousel-frame [data-artwork-feedback] { display: grid; justify-items: center; align-content: center; gap: 12px; min-width: 0; padding: 12px; color: #514c46; font-size: .9375rem; line-height: 1.4; text-align: center; }
+  .all-artist-inline-card .all-artist-carousel-frame button[data-artwork-retry] { min-height: 44px; padding: 8px 16px; color: inherit; font: inherit; background: transparent; border: 1px solid currentColor; cursor: pointer; }
+  .all-artist-carousel-frame button[data-artwork-retry]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .all-artist-inline-card [data-profile-slideshow] .all-artist-carousel-frame > button.all-artist-carousel-open { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: inherit; cursor: zoom-in; }
   .all-artist-inline-card [data-profile-slideshow] .all-artist-carousel-frame > button.all-artist-carousel-open:focus-visible { outline: 3px solid #b74d2f; outline-offset: -3px; }
   .all-artist-carousel-caption { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px 24px; border-top: 1px solid var(--line); padding: 10px 14px; color: #514c46; font-size: .88rem; line-height: 1.5; overflow-wrap: anywhere; }
@@ -18803,12 +19020,8 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   .all-artist-email-studio-header > strong { flex: 0 0 auto; }
   .all-artist-email-studio-boundary { max-width: 74ch; color: #cfc7ba; }
   .all-artist-email-draft-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 18px 0; background: #514b43; }
-  .all-artist-email-draft-option { min-height: 100px; border: 0; background: #1b1b1a; color: #fff; padding: 14px; text-align: left; }
-  .all-artist-email-draft-option span, .all-artist-email-draft-option small { display: block; }
-  .all-artist-email-draft-option span { margin-bottom: 7px; font-family: var(--font-serif); font-size: 1.15rem; }
-  .all-artist-email-draft-option small { color: #cfc7ba; line-height: 1.4; }
-  .all-artist-email-draft-option[aria-pressed="true"] { background: #f7f4ee; color: #111; }
-  .all-artist-email-draft-option[aria-pressed="true"] small { color: #625d56; }
+  .all-artist-email-draft-option { min-height: 46px; border: 0; padding: 10px 12px; text-align: center; overflow-wrap: anywhere; }
+  .all-artist-email-draft-option span { display: block; font-family: var(--serif); font-size: 1.1rem; line-height: 1.3; }
   .all-artist-email-draft-option:focus-visible, .all-artist-email-draft-editor input:focus-visible, .all-artist-email-draft-editor textarea:focus-visible { outline: 3px solid #d9aa46; outline-offset: -3px; }
   .all-artist-email-draft-editor { border: 1px solid #cfc7ba; background: #f7f4ee; color: #111; padding: 18px; }
   .all-artist-email-draft-editor > p { margin-bottom: 14px; color: #625d56; font-size: .88rem; }
@@ -18883,7 +19096,6 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
     .all-artist-work-index li { grid-template-columns: 1fr; gap: 3px; }
     .all-artist-email-studio-header { display: grid; }
     .all-artist-email-draft-options { grid-template-columns: 1fr; }
-    .all-artist-email-draft-option { min-height: 76px; }
     .all-artist-email-draft-field textarea { min-height: 320px; }
     .all-artist-collector-recommendation-heading { display: grid; }
     .all-artist-collector-recommendation-badge { justify-self: start; }
@@ -18926,7 +19138,6 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   #artist-workspace .all-artist-hero-visuals { display: grid; box-sizing: border-box; width: min(100%, 1180px); grid-template-columns: minmax(220px, .42fr) minmax(0, 1fr); gap: 10px; align-items: stretch; margin-inline: auto; }
   #artist-workspace .all-artist-hero-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 10px; }
   #artist-workspace .all-artist-hero-details > * { min-width: 0; }
-  #artist-workspace .all-artist-inline-image-unavailable { display: grid; width: 100%; height: 100%; min-height: 0; place-items: center; padding: 24px; color: var(--muted); text-align: center; }
   #artist-workspace .all-artist-inline-about { --artist-profile-section-pad: clamp(14px, 2vw, 24px); min-width: 0; align-self: stretch; border: 1px solid var(--line); background: #fffefa; padding: var(--artist-profile-section-pad); }
   #artist-workspace .all-artist-profile-introduction { max-width: none; }
   #artist-workspace .all-artist-inline-hero > .all-artist-email-studio { margin-top: 0; }
@@ -18974,7 +19185,6 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   #artist-workspace .all-artist-inline-evaluation-disclosure > section { padding: clamp(14px, 2vw, 22px); }
   #artist-workspace .all-artist-inline-navigation { margin-top: 14px; }
   @media (min-width: 761px) and (max-width: 1100px) {
-    #artist-workspace .all-artist-inline-hero > .all-artist-email-studio .all-artist-email-draft-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #artist-workspace .all-artist-inline-grid[data-artist-profile-surface] > * .all-artist-inline-grid,
     #artist-workspace .all-artist-inline-grid[data-artist-profile-surface] > * .all-artist-inline-record-list,
     #artist-workspace .all-artist-inline-grid[data-artist-profile-surface] > * .all-artist-inline-recommendation-grid,
@@ -19814,7 +20024,6 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   .all-artist-email-studio .all-artist-profile-disclosure-summary:focus-visible { outline-color: var(--ink); }
   .all-artist-email-draft-options { background: var(--line-dark); }
   .all-artist-inline-card .all-artist-email-draft-option { border: 0; background: #fff; color: var(--ink); }
-  .all-artist-email-draft-option small, .all-artist-email-draft-option[aria-pressed="true"] small { color: var(--muted); }
   .all-artist-inline-card .all-artist-email-draft-option[aria-pressed="true"] { background: var(--wash); box-shadow: inset 0 0 0 1px var(--ink); }
   .all-artist-email-draft-option:focus-visible, .all-artist-email-draft-editor input:focus-visible, .all-artist-email-draft-editor textarea:focus-visible { outline-color: var(--ink); }
   .all-artist-email-draft-editor { border-color: var(--line); background: var(--wash); }
@@ -19837,6 +20046,23 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
   .curators-search input::placeholder, .art-advisors-tools input::placeholder { color: var(--faint); }
   .curators-search input:focus, .art-advisors-tools input:focus { border-bottom-color: var(--ink); }
   .curators-result-status, .art-advisors-result-status { padding-inline: 2px; border-bottom: 0; font-size: var(--fs-micro); letter-spacing: .06em; }
+  .curators-sort-mobile { display: none; }
+  .curators-column-head button, .curators-sort-mobile :is(select, button) {
+    min-width: 0; min-height: 44px; padding: 0; border: 0; color: inherit; background: transparent;
+    font: inherit; letter-spacing: inherit; text-align: left; text-transform: inherit; cursor: pointer;
+  }
+  .curators-column-head button { color: var(--muted); }
+  .curators-column-head button:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--ink); }
+  .curators-column-head button[aria-pressed="true"]::after { content: " ↑" / ""; letter-spacing: 0; }
+  .curators-column-head button[data-direction="desc"]::after { content: " ↓" / ""; }
+  .curators-controls :focus-visible, .curators-column-head button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  @media (max-width: 760px) {
+    .curators-controls { display: flex; align-items: center; gap: 4px; justify-content: space-between; border-bottom: 1px solid var(--ink); }
+    .curators-result-status { min-width: 0; }
+    .curators-sort-mobile { display: flex; align-items: center; font: 400 .875rem/1.4 var(--font-ui); }
+    .curators-sort-mobile select { width: 8.5rem; }
+    .curators-sort-mobile button { width: 44px; text-align: center; font-size: 1rem; }
+  }
   .curators-column-head, .art-advisors-column-head { border-block: 1px solid var(--ink); color: var(--muted); background: #fff; font: 600 var(--fs-micro)/1.4 var(--font-ui); letter-spacing: .14em; }
   .curators-row-main:hover, .curators-row-main[aria-expanded="true"], .art-advisors-row-main:hover, .art-advisors-row-main[aria-expanded="true"] { background: var(--wash); }
   .curators-portrait, .art-advisors-portrait, .art-advisors-dossier-portrait { border-color: var(--line-dark); color: var(--ink); background: var(--wash); }
@@ -20852,23 +21078,258 @@ main#top .exhibitions-panel > .exhibition-coverage-workbench {
 @media (max-width:374px) {
  [data-reading-cabinet] .g44-cabinet-room strong { font-size:.9375rem; }
 }
-/* Phones: a section's pages ("Images / Work & practice / Work index") stay on
-   one line and scroll sideways, coming to rest at the start of a page. Each
-   edge fades only when there is more to that side, so a row that fits shows
-   no fade. The rule under the pages is drawn inside the row, and the focus
-   ring sits inside each page, so neither is clipped by the scrolling. */
-@property --g44-pages-fade-start { syntax:"<length>"; inherits:false; initial-value:0px; }
-@property --g44-pages-fade-end { syntax:"<length>"; inherits:false; initial-value:0px; }
-@keyframes g44-pages-fade-start { from { --g44-pages-fade-start:0px; } to { --g44-pages-fade-start:28px; } }
-@keyframes g44-pages-fade-end { from { --g44-pages-fade-end:28px; } to { --g44-pages-fade-end:0px; } }
+/* Let complete page names flow to the next line. Keyboard navigation stays
+   on one tab list and never lands on a horizontally obscured label. */
 @media (max-width:760px) {
- [data-reading-cabinet] .g44-cabinet-sections { flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none; scroll-snap-type:x mandatory; scroll-padding-inline:16px; border-bottom:0; box-shadow:inset 0 -1px 0 var(--cabinet-line); }
- [data-reading-cabinet] .g44-cabinet-sections::-webkit-scrollbar { display:none; }
- [data-reading-cabinet] .g44-cabinet-sections > .g44-cabinet-section { flex:0 0 auto; margin-bottom:0; white-space:nowrap; scroll-snap-align:start; }
- [data-reading-cabinet] .g44-cabinet-sections > .g44-cabinet-section:focus-visible { outline-offset:-2px; }
- @supports (animation-timeline: scroll()) {
-  [data-reading-cabinet] .g44-cabinet-sections { animation:g44-pages-fade-start linear both, g44-pages-fade-end linear both; animation-range:0px 28px, calc(100% - 28px) 100%; animation-timeline:scroll(self inline), scroll(self inline); -webkit-mask-image:linear-gradient(to right, transparent, #000 var(--g44-pages-fade-start), #000 calc(100% - var(--g44-pages-fade-end)), transparent); mask-image:linear-gradient(to right, transparent, #000 var(--g44-pages-fade-start), #000 calc(100% - var(--g44-pages-fade-end)), transparent); }
- }
+  [data-reading-cabinet] .g44-cabinet-sections {
+    flex-wrap: wrap;
+    gap: 0 14px;
+    padding-inline: 12px;
+  }
+  main#top [data-reading-cabinet] .g44-cabinet-sections > .g44-cabinet-section {
+    min-height: 44px;
+    padding-block: 8px;
+    font-size: .6875rem;
+    letter-spacing: .09em;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+  [data-reading-cabinet] .g44-cabinet-section:focus-visible { outline-offset: -2px; }
+}
+
+/* The identity and the artwork share a single opening view. Keep the
+   separate application-review layout intact. */
+[data-cabinet-kind="research"] {
+  grid-template-columns: 212px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  height: clamp(720px, calc(100svh - 78px), 960px);
+}
+[data-cabinet-kind="research"] .g44-cabinet-header {
+  gap: 14px;
+  padding: 16px 20px;
+  flex-wrap: nowrap;
+}
+[data-cabinet-kind="research"] .g44-cabinet-title { flex: 1 1 0; }
+[data-cabinet-kind="research"] .g44-cabinet-title h2 { margin: 0 0 5px; }
+[data-cabinet-kind="research"] .g44-cabinet-actions { flex-shrink: 0; }
+main#top [data-cabinet-kind="research"] .g44-cabinet-header [data-profile-portrait] {
+  flex: none;
+  width: 52px;
+  height: 65px;
+  align-self: center;
+}
+main#top [data-cabinet-kind="research"] .g44-cabinet-header [data-profile-portrait] > div {
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: auto;
+  background: var(--cabinet-warm);
+}
+main#top [data-cabinet-kind="research"] [data-profile-portrait] > div > span {
+  font: 400 1.125rem/1 var(--serif), Georgia, serif;
+  color: var(--cabinet-muted);
+}
+[data-cabinet-kind="research"] .g44-cabinet-rooms { grid-row: 2/-1; min-width: 0; }
+[data-cabinet-kind="research"] .g44-cabinet-room {
+  padding: 12px 18px;
+  min-height: 52px;
+  color: var(--cabinet-muted);
+}
+[data-cabinet-kind="research"] .g44-cabinet-room[aria-pressed="true"] {
+  color: var(--cabinet-ink);
+  border-bottom-color: transparent;
+}
+[data-cabinet-kind="research"] .g44-cabinet-room:hover { color: var(--cabinet-ink); }
+[data-cabinet-kind="research"] .g44-cabinet-room small,
+[data-cabinet-kind="research"] .g44-cabinet-picker { display: none; }
+[data-cabinet-kind="research"] .g44-cabinet-sections {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 0 0 8px;
+  background: var(--cabinet-warm);
+}
+main#top [data-cabinet-kind="research"] .g44-cabinet-sections > .g44-cabinet-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  min-height: 44px;
+  padding: 8px 18px;
+  text-transform: none;
+  text-align: left;
+  font-size: .875rem;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+[data-cabinet-kind="research"] .g44-cabinet-section[aria-selected="true"] {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+[data-cabinet-kind="research"] .g44-cabinet-rooms :focus-visible { outline-offset: -3px; }
+main#top [data-cabinet-kind="research"] .g44-cabinet-artist-navigation {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  min-height: 48px;
+  gap: 0;
+  color: var(--cabinet-muted);
+}
+[data-cabinet-kind="research"] .g44-cabinet-artist-navigation:empty { display: none; }
+main#top [data-cabinet-kind="research"] .g44-cabinet-artist-navigation button {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  color: var(--cabinet-ink);
+  font-size: 1.2rem;
+  letter-spacing: 0;
+}
+[data-cabinet-kind="research"] .g44-cabinet-switch-label {
+  text-transform: uppercase;
+  font-size: .6875rem;
+  letter-spacing: .14em;
+}
+[data-cabinet-kind="research"] [data-cabinet-reader] { grid-row: 2; }
+[data-cabinet-kind="research"] .g44-cabinet-footer { grid-row: 3; }
+[data-cabinet-kind="research"][data-cabinet-selected="images"] { height: auto; }
+main#top [data-cabinet-kind="research"][data-cabinet-selected="images"] [data-cabinet-reader] {
+  overflow: visible !important;
+  overscroll-behavior: auto !important;
+  padding: 0 !important;
+}
+main#top [data-cabinet-kind="research"] [data-cabinet-entry="images"] {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+main#top [data-cabinet-kind="research"] [data-cabinet-entry="images"] > p { padding: 20px; }
+main#top [data-cabinet-kind="research"] [data-profile-slideshow] {
+  border: 0;
+  outline-offset: -3px;
+}
+main#top [data-cabinet-kind="research"] [data-profile-slideshow] figure > div {
+  height: clamp(420px, calc(100svh - 318px), 714px) !important;
+  background: var(--cabinet-warm);
+}
+main#top [data-cabinet-kind="research"] [data-profile-slideshow] figcaption {
+  padding: 8px 18px;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+main#top [data-cabinet-kind="research"] [data-profile-slideshow] figcaption > div:empty { display: none; }
+main#top [data-cabinet-kind="research"] [data-profile-slideshow] figcaption > a:only-of-type { margin-left: auto; }
+@media (max-width: 900px) {
+  [data-cabinet-kind="research"] {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: auto auto auto auto;
+    height: auto;
+    min-height: 0;
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-rooms {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-row: 2;
+    border: 0;
+    border-bottom: 1px solid var(--cabinet-line);
+    gap: 0;
+    padding: 0;
+  }
+  [data-cabinet-kind="research"] :is(.g44-cabinet-room,.g44-cabinet-sections) { display: none; }
+  [data-cabinet-kind="research"] .g44-cabinet-picker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    min-width: 0;
+    padding: 6px 12px;
+    color: var(--cabinet-ink);
+    font: 400 1.125rem/1.25 var(--serif),Georgia,serif;
+    letter-spacing: 0;
+    text-transform: none;
+    overflow-wrap: anywhere;
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-picker::after {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+    transform: translateY(-2px) rotate(45deg);
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-picker:focus-within {
+    outline: 2px solid var(--cabinet-ink);
+    outline-offset: -3px;
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-contents {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 16px;
+  }
+  main#top [data-cabinet-kind="research"] .g44-cabinet-artist-navigation {
+    grid-column: 2;
+    padding: 0;
+    margin: 0;
+  }
+  [data-cabinet-kind="research"] [data-cabinet-reader] {
+    grid-column: 1;
+    grid-row: 3;
+    overflow: visible !important;
+    overscroll-behavior: auto !important;
+    padding: 16px !important;
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-footer { grid-column: 1; grid-row: 4; }
+  main#top [data-cabinet-kind="research"] [data-profile-slideshow] figure > div {
+    height: clamp(240px, min(88vw, 53svh), 510px) !important;
+  }
+}
+@media (max-width: 640px) {
+  [data-cabinet-kind="research"] .g44-cabinet-header {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) auto;
+    gap: 6px 10px;
+    padding: 14px 12px 4px;
+  }
+  main#top [data-cabinet-kind="research"] .g44-cabinet-header [data-profile-portrait] {
+    width: 38px;
+    height: 48px;
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-title { grid-column: 2; }
+  [data-cabinet-kind="research"] .g44-cabinet-title:first-child { grid-column: 1/3; }
+  [data-cabinet-kind="research"] .g44-cabinet-title h2 { font-size: clamp(1.36rem, 6.4vw, 1.9rem); }
+  [data-cabinet-kind="research"] .g44-cabinet-subtitle { font-size: .8125rem; letter-spacing: 0; }
+  [data-cabinet-kind="research"] .g44-cabinet-actions { display: contents; }
+  [data-cabinet-kind="research"] .g44-cabinet-grade {
+    grid-column: 3;
+    grid-row: 1;
+    max-width: 65px;
+    justify-self: end;
+    padding: 0;
+    font-size: 1.8rem;
+  }
+  [data-cabinet-kind="research"] .g44-cabinet-grade:not([data-grade-band]) { font-size: .9375rem; }
+  [data-cabinet-kind="research"] .g44-cabinet-actions > a { grid-column: 1/3; justify-self: start; }
+  [data-cabinet-kind="research"] .g44-cabinet-actions .g44-cabinet-close {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    border: 0;
+    padding: 0;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: var(--cabinet-line);
+  }
+  main#top [data-cabinet-kind="research"] [data-profile-slideshow] figcaption { padding: 4px 12px; }
 }
 
   .g44-editorial-planner { margin: 1.75rem 0 2rem; padding: 1.25rem 0; border-block: 1px solid var(--line, #d5d2cc); color: var(--ink, #202020); }
@@ -21148,7 +21609,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </section>
     <header class="brand-masthead">
       <h1 class="visually-hidden">Gallery 44 Index</h1>
-      <nav class="workspace-nav" aria-label="Gallery 44 workspaces">
+      <button type="button" class="workspace-menu-toggle" aria-label="All workspaces" aria-expanded="false" aria-controls="workspace-menu"></button>
+      <nav class="workspace-nav" id="workspace-menu" aria-label="Gallery 44 workspaces">
         <button class="is-active" type="button" data-workspace-tab="briefing" data-workspace-target="briefing" aria-current="page">Briefing</button>
         <button type="button" data-workspace-tab="artists" data-workspace-target="artists">Artists</button>
         <button type="button" data-workspace-tab="collectors" data-workspace-target="collectors">Collectors</button>
@@ -21563,8 +22025,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h2 class="visually-hidden" id="curators-title" tabindex="-1">Find the right conversation</h2>
           <label class="curators-search" for="curators-search"><span>Search curators</span><input id="curators-search" type="search" placeholder="Name, organisation or focus" autocomplete="off" spellcheck="false"></label>
         </div>
-        <p class="curators-result-status" id="curators-result-status" role="status" aria-live="polite" aria-atomic="true"></p>
-        <div class="curators-column-head" id="curators-column-head" aria-hidden="true"><span>Curator</span><span>Curatorial focus</span><span>Priority</span><span>Open</span></div>
+        <div class="curators-controls">
+          <p class="curators-result-status" id="curators-result-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
+          <div class="curators-sort-mobile">
+            <select id="curators-sort-key" aria-label="Sort curators by">
+              <option value="name">Curator</option><option value="focus">Curatorial focus</option>
+              <option value="priority" selected>Priority</option><option value="open">Open</option>
+            </select>
+            <button type="button" id="curators-sort-direction" aria-label="Sort descending">↑</button>
+          </div>
+        </div>
+        <div class="curators-column-head" id="curators-column-head" role="group" aria-label="Sort curator directory">
+          <button type="button" data-curator-sort="name">Curator</button>
+          <button type="button" data-curator-sort="focus">Curatorial focus</button>
+          <button type="button" data-curator-sort="priority">Priority</button>
+          <button type="button" data-curator-sort="open">Open</button>
+        </div>
         <ol class="curators-list" id="curators-list"></ol>
         <nav class="ledger-pagination" id="curators-pagination-bottom" aria-label="Curator directory pages"></nav>
       </section>
@@ -21614,9 +22090,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <label class="all-artist-search" for="all-artist-search"><span>Search all artists</span><input id="all-artist-search" type="search" placeholder="Artist name, discipline or school"></label>
         </div>
         <h2 class="visually-hidden" id="all-artist-results" tabindex="-1">Artist results</h2>
-        <div id="artist-saved-searches"><details class="g44-saved-searches g44-working-tools" data-search-panel><summary>Saved searches</summary><div class="g44-saved-searches-body"><form data-search-save-form><label>Search name<input data-search-name maxlength="100" placeholder="For example: A-range painters" required /></label><button type="submit">Save current search</button></form><div class="g44-search-open"><label>Your saved searches<select data-search-choice aria-label="Choose a saved artist search"><option value="">No saved searches yet</option></select></label><button type="button" data-search-open disabled>Open search</button></div><p class="g44-working-note">Saved in this browser on this device.</p><p data-search-message role="status" aria-live="polite"></p></div></details></div>
-        <p class="visually-hidden" id="all-artist-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
-        <div class="all-artist-result-bar" aria-hidden="true"><span id="all-artist-visible-range">0–0 shown</span><span id="all-artist-sort-context">Rating high to low</span></div>
+        <div class="artist-list-tools">
+          <div id="artist-saved-searches"><details class="g44-saved-searches g44-working-tools" data-search-panel><summary>Saved searches</summary><div class="g44-saved-searches-body"><form data-search-save-form><label>Search name<input data-search-name maxlength="100" placeholder="For example: A-range painters" required /></label><button type="submit">Save current search</button></form><div class="g44-search-open"><label>Your saved searches<select data-search-choice aria-label="Choose a saved artist search"><option value="">No saved searches yet</option></select></label><button type="button" data-search-open disabled>Open search</button></div><p class="g44-working-note">Saved in this browser on this device.</p><p data-search-message role="status" aria-live="polite"></p></div></details></div>
+          <p class="visually-hidden" id="all-artist-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div class="all-artist-result-bar" aria-hidden="true"><span id="all-artist-visible-range"></span><span id="all-artist-sort-context"></span></div>
+          <button class="artist-filter-clear" id="artist-filter-clear" type="button" hidden>Clear filters</button>
+        </div>
         <div class="all-artist-columns">
           <span class="all-artist-column-heading all-artist-name-heading">
             <button class="all-artist-sort" type="button" data-all-artist-sort="name" aria-pressed="false">Artist<i aria-hidden="true"></i></button>
@@ -21626,6 +22105,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <span class="all-artist-column-heading all-artist-rating-heading"><button class="all-artist-sort is-active" type="button" data-all-artist-sort="rating" aria-pressed="true">Rating<i aria-hidden="true"> ↓</i></button><button class="all-artist-column-resizer" type="button" data-all-artist-resizer="rating" aria-label="Resize Rating column" title="Drag to resize Rating; double-click to reset"></button></span>
           <span class="all-artist-column-heading all-artist-school-heading"><button class="all-artist-sort" type="button" data-all-artist-sort="school" aria-pressed="false">School<i aria-hidden="true"></i></button></span>
         </div>
+        <p class="all-artist-empty" hidden>No matching artists.</p>
         <div class="all-artist-list" id="all-artist-list"></div>
         <nav class="ledger-pagination" id="all-artist-pagination-bottom" aria-label="All artists pages"></nav>
       </section>
@@ -22037,9 +22517,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </button>
     <button class="lightbox-previous" id="lightbox-previous" type="button" aria-label="Previous artwork">←</button>
     <figure>
-      <img id="lightbox-image" src="" alt="">
-      <div class="lightbox-unavailable" id="lightbox-unavailable" hidden>Artwork image ready to add</div>
-      <figcaption id="lightbox-caption"></figcaption>
+      <div class="lightbox-artwork" id="lightbox-artwork"></div>
+      <figcaption id="lightbox-caption" aria-live="polite" aria-atomic="true"></figcaption>
     </figure>
     <button class="lightbox-next" id="lightbox-next" type="button" aria-label="Next artwork">→</button>
   </div>
@@ -29773,7 +30252,10 @@ function artistSearchSnapshot(input = {}) {
   };
   const sort = input.sort ?? "rating", direction = input.direction ?? "desc";
   if (!["name", "rating", "school", "status"].includes(sort) || !["asc", "desc"].includes(direction)) throw new Error("This search has an unrecognised sort order.");
-  return { query: text(input.query ?? "", 2000), school: text(input.school ?? "", 160), rating: text(input.rating ?? "", 40), sort, direction };
+  // Earlier version 1 searches contain only free text, even when the query
+  // happens to match a discipline label. Only an explicit choice opts in.
+  const query = text(input.query ?? "", 2000);
+  return { query, ...(query && input.genre === true ? { genre: true } : {}), school: text(input.school ?? "", 160), rating: text(input.rating ?? "", 40), sort, direction };
 }
 
 function readArtistSearches(storage) {
@@ -30312,7 +30794,7 @@ const CABINET_ROOMS = [
   ['work', 'The work', 'Images & practice'],
   ['career', 'Career', 'Exhibitions & history'],
   ['gallery', 'Gallery 44', 'Our view & connections'],
-  ['research', 'Research', 'Sources & social presence'],
+  ['research', 'Research', 'Sources & records'],
   ['contact', 'Correspondence', 'Briefs, emails & notes'],
 ];
 const sections = {
@@ -30332,8 +30814,43 @@ const sections = {
 };
 function cabinetSection(key, title) { return sections[key] ?? ['research', title || 'More information']; }
 
+// Keep the career assessment distinct from an artist's full exhibition history.
+// An unassessed record may still have exhibitions or other contextual evidence.
+function careerOverview({ careerProof, momentum, evidenceCounts, salesEvidence }) {
+  const showProof = careerProof.class !== "insufficient-research";
+  const showMomentum = momentum.class !== "insufficient-research";
+  const observations = [
+    [salesEvidence.recordCount, "verified public auction result"],
+    [salesEvidence.priceObservationCount, "realised price"],
+    [salesEvidence.estimateObservationCount, "publisher estimate"],
+    [salesEvidence.askingPriceObservationCount, "asking price"],
+    [salesEvidence.unsoldCount, "unsold auction lot"],
+  ].filter(([count]) => count > 0);
+  const noSales = salesEvidence.status === "no-verified-public-record-located" &&
+    !observations.length && !salesEvidence.offerOnlyCount &&
+    !salesEvidence.soldWithPublishedPriceCount && !salesEvidence.soldWithoutPublishedPriceCount;
+  return {
+    empty: !showProof && !showMomentum && noSales &&
+      Object.values(evidenceCounts).every(count => count === 0),
+    showProof,
+    showMomentum,
+    sales: observations.length
+      ? observations.map(([count, label]) => count + " " + label + (count === 1 ? "" : "s")).join(" · ")
+      : noSales ? "None recorded." : salesEvidence.note,
+  };
+}
+
+// scrollIntoView also applies the global anchor padding. The profile's
+// responsive scroll margin already includes the workspace bar.
+function alignArtistProfile(panel) {
+  const win = panel.ownerDocument.defaultView;
+  const inset = parseFloat(win.getComputedStyle(panel).scrollMarginTop) || 0;
+  win.scrollBy({ top: panel.getBoundingClientRect().top - inset, behavior: 'instant' });
+}
+
 function mountArtistReadingCabinet(root, options = {}) {
   if (!root || typeof options.handle !== 'string' || !options.handle.trim() || typeof options.name !== 'string' || !options.name.trim()) return () => {};
+  const isArtist = options.kind !== 'application';
   const identity = (options.kind || 'research') + ':' + options.handle;
   const saved = cabinetSelections.get(root);
   const selection = saved?.identity === identity ? saved : null;
@@ -30412,6 +30929,14 @@ function mountArtistReadingCabinet(root, options = {}) {
   close.onclick = () => { if (options.onClose) options.onClose(); else root.querySelector('[data-close-unified-profile]')?.click(); }; actions.append(close);
   const heading = title.querySelector('h2'); heading.id = body.id + '-title';
   setAttribute(root, 'aria-labelledby', heading.id);
+  // Reuse the original portrait and its error handling. It belongs with the
+  // identity, never ahead of the artwork in the reading area.
+  const portrait = isArtist && body.querySelector('[data-profile-portrait]');
+  const portraitSlot = portrait && doc.createComment('profile portrait');
+  if (portrait) {
+    portrait.before(portraitSlot);
+    header.append(portrait);
+  }
   header.append(title, actions);
   const nav = make('nav', 'g44-cabinet-rooms'); nav.setAttribute('aria-label', options.name + ' profile sections');
   const subnav = make('div', 'g44-cabinet-sections'); subnav.setAttribute('role', 'tablist'); subnav.setAttribute('aria-label', 'Pages in this section');
@@ -30422,8 +30947,35 @@ function mountArtistReadingCabinet(root, options = {}) {
   paging.append(previous, next); footer.append(readLabel, paging);
   root.prepend(header, nav, subnav); root.append(footer);
   const groupButtons = new Map();
-  for (const [room, label, description] of CABINET_ROOMS) {
+  // The native picker gives direct access to every page on narrow screens,
+  // including new research sections and user-created notes.
+  const picker = make('label', 'g44-cabinet-picker');
+  const currentPage = make('span', 'g44-cabinet-current');
+  currentPage.setAttribute('aria-hidden', 'true');
+  const contents = make('select', 'g44-cabinet-contents');
+  contents.setAttribute('aria-label', 'Profile contents');
+  contents.setAttribute('aria-controls', body.id);
+  contents.onchange = () => select(entries.find(item => item.key === contents.value));
+  const narrow = win.matchMedia('(max-width: 900px)');
+  if (isArtist) {
+    picker.append(currentPage, contents);
+    nav.append(picker);
+    subnav.setAttribute('aria-orientation', 'vertical');
+  }
+  const roomOrder = isArtist ? ['work', 'artist', 'career', 'gallery', 'research', 'contact'] : null;
+  const rooms = roomOrder ? [...CABINET_ROOMS].sort((a,b) => roomOrder.indexOf(a[0]) - roomOrder.indexOf(b[0])) : CABINET_ROOMS;
+  for (const [room, label, description] of rooms) {
     if (!entries.some(entry => entry.room === room)) continue;
+    if (isArtist) {
+      const group = make('optgroup', '');
+      group.label = label;
+      for (const item of entries.filter(entry => entry.room === room)) {
+        const option = make('option', '', item.label);
+        option.value = item.key;
+        group.append(option);
+      }
+      contents.append(group);
+    }
     const button = make('button', 'g44-cabinet-room'); button.type = 'button';
     button.append(make('span', 'g44-cabinet-room-number', String(groupButtons.size + 1).padStart(2, '0')));
     const copy = make('span', 'g44-cabinet-room-copy'); copy.append(make('strong', '', label), make('small', '', description)); button.append(copy, make('span', 'g44-cabinet-room-arrow', '↗'));
@@ -30433,6 +30985,16 @@ function mountArtistReadingCabinet(root, options = {}) {
   const artistNavigation = make('div', 'g44-cabinet-artist-navigation');
   body.querySelectorAll('nav[aria-label="Artist profile navigation"] button').forEach((original, index) => {
     const button = make('button', '', index === 0 ? '← Previous artist' : 'Next artist →'); button.type = 'button'; button.disabled = original.disabled;
+    if (isArtist) {
+      button.setAttribute('aria-label', index === 0 ? 'Previous artist' : 'Next artist');
+      button.title = button.getAttribute('aria-label');
+      button.replaceChildren(make('span', 'g44-cabinet-artist-direction', index === 0 ? '←' : '→'));
+      if (index === 1) {
+        const label = make('span', 'g44-cabinet-switch-label', 'Artist');
+        label.setAttribute('aria-hidden', 'true');
+        artistNavigation.append(label);
+      }
+    }
     button.onclick = () => original.click(); artistNavigation.append(button);
   });
   root.querySelectorAll('[data-cabinet-utility] .application-profile-reading-controls button').forEach(original => {
@@ -30454,6 +31016,19 @@ function mountArtistReadingCabinet(root, options = {}) {
     footer.classList.toggle('is-single-page', pages < 2);
   };
   const refresh = () => { win.cancelAnimationFrame(frame); frame = win.requestAnimationFrame(updatePages); };
+  function syncNavigation() {
+    if (!active || !isArtist) return;
+    const compact = narrow.matches;
+    setAttribute(body, 'role', compact ? 'region' : 'tabpanel');
+    if (compact) {
+      setAttribute(body, 'aria-labelledby', currentPage.id);
+    } else {
+      setAttribute(body, 'aria-labelledby', body.id + '-tab-' + active.key);
+    }
+    refresh();
+  }
+  currentPage.id = body.id + '-current';
+  if (isArtist) narrow.addEventListener('change', syncNavigation);
   function select(entry, focus = false) {
     if (!entry) return;
     if (active) readingPositions.set(active.key, body.scrollTop);
@@ -30464,6 +31039,11 @@ function mountArtistReadingCabinet(root, options = {}) {
     const outerDetails = entry.node.matches('details') ? entry.node : entry.node.querySelector(':scope > details');
     if (outerDetails) outerDetails.open = true;
     groupButtons.forEach((button, room) => button.setAttribute('aria-pressed', String(room === entry.room)));
+    if (isArtist) {
+      contents.value = entry.key;
+      currentPage.textContent = entry.label;
+      groupButtons.get(entry.room).after(subnav);
+    }
     subnav.replaceChildren();
     entries.filter(item => item.room === entry.room).forEach(item => {
       const tab = make('button', 'g44-cabinet-section', item.label); tab.type = 'button'; tab.id = body.id + '-tab-' + item.key;
@@ -30472,13 +31052,23 @@ function mountArtistReadingCabinet(root, options = {}) {
       if (item === entry) setAttribute(body, 'aria-labelledby', tab.id);
     });
     body.scrollTop = readingPositions.get(entry.key) || 0;
-    if (focus) subnav.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+    syncNavigation();
+    if (focus) {
+      const target = isArtist && narrow.matches ? contents : subnav.querySelector('[aria-selected="true"]');
+      target?.focus({ preventScroll: true });
+      if (isArtist && !narrow.matches && target) {
+        const bounds = target.getBoundingClientRect();
+        if (bounds.bottom > win.innerHeight || bounds.top < 50) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      }
+    }
     refresh();
   }
   subnav.onkeydown = event => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const forward = isArtist ? 'ArrowDown' : 'ArrowRight';
+    const back = isArtist ? 'ArrowUp' : 'ArrowLeft';
+    if (![back, forward, 'Home', 'End'].includes(event.key)) return;
     const siblings = entries.filter(item => item.room === active.room), index = siblings.indexOf(active);
-    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? siblings.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + siblings.length) % siblings.length;
+    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? siblings.length - 1 : (index + (event.key === forward ? 1 : -1) + siblings.length) % siblings.length;
     event.preventDefault(); select(siblings[nextIndex], true);
   };
   previous.onclick = () => { body.scrollBy({ top: -Math.max(1, body.clientHeight - 48), behavior: 'instant' }); refresh(); };
@@ -30491,12 +31081,14 @@ function mountArtistReadingCabinet(root, options = {}) {
     if (active) readingPositions.set(active.key, body.scrollTop);
     disposed = true; win.cancelAnimationFrame(frame); resize.disconnect();
     body.removeEventListener('scroll', refresh); body.removeEventListener('toggle', refresh, true); body.removeEventListener('load', refresh, true);
+    if (isArtist) narrow.removeEventListener('change', syncNavigation);
+    if (portraitSlot) portraitSlot.replaceWith(portrait);
     [header, nav, subnav, footer].forEach(node => node.remove());
     originals.forEach((attributes, node) => attributes.forEach((value, key) => value === null ? node.removeAttribute(key) : node.setAttribute(key, value)));
   };
 }
 
-return Object.freeze({ CABINET_ROOMS, cabinetSection, mountArtistReadingCabinet });
+return Object.freeze({ CABINET_ROOMS, cabinetSection, careerOverview, alignArtistProfile, mountArtistReadingCabinet });
 })();
 const ArtistProfileIntroductionRuntime = (() => {
 function cleanText(value) {
@@ -32253,14 +32845,12 @@ function fallbackSentences({ name, grade, status, basis }) {
     return [
       opening,
       "This catalogue grade is ready for a deeper artwork-led review.",
-      "Expand the checked research next for a more specific explanation.",
     ];
   }
   if (/^Bounded artwork-led editorial judgment of the canonical/iu.test(basis)) {
     return [
       opening,
       "The grade reflects the artwork visible in this profile.",
-      "Review more work directly to build the fuller view.",
     ];
   }
 
@@ -32290,7 +32880,6 @@ function fallbackSentences({ name, grade, status, basis }) {
   if (/\b(?:representation|buyer|sale|price)\b/iu.test(basis)) {
     selected.push("Confirm representation, buyer and sale evidence from direct sources.");
   }
-  selected.push("The full grading record below gives the detailed reasons and next questions.");
   return [opening, ...selected].slice(0, 5);
 }
 
@@ -42882,10 +43471,25 @@ const CuratorDisplayTextRuntime = (() => {
 // - DD3: each distinct next check shows once, without its research line;
 // - DD6: two kinds of project role show no line, and four biography
 //   sentences lose their closing authorship caveat.
+// - Verified highlights omit repeated role summaries and shorten two
+//   recurring descriptions of programme responsibility.
 // What the file no longer shows stays in its Research note.
 //
 // Both versions of the app use this module; the standalone embeds it as
 // CuratorDisplayTextRuntime.
+
+// Keep the as-of qualifier and any partial dates or free text as supplied.
+// Only reformat complete, valid calendar dates.
+function curatorDateLabel(value) {
+  const match = /^(Current at )?(\d{4}-\d{2}-\d{2})$/u.exec(value);
+  if (!match) return value;
+  const date = new Date(match[2] + "T12:00:00Z");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[2]) return value;
+  const label = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  }).format(date).replace("Sept", "Sep");
+  return (match[1] ?? "") + label;
+}
 
 // CC3 and DD6: project roles that show no role line at all. Each pattern
 // matches a whole role. To hide another kind of role, add its pattern here.
@@ -42930,6 +43534,7 @@ const CURATOR_RESEARCH_NOTE_SECTIONS = Object.freeze([
   "Programme remit",
   "Introduction angle",
   "Public professional route",
+  "Verified highlights",
   "Representative projects",
   "Next checks before outreach",
   "Source register",
@@ -43101,6 +43706,34 @@ function curatorRemitSentence(value) {
   return capitalise((end >= 0 ? text.slice(0, end) : text).replace(/\.$/u, ""));
 }
 
+// Match complete sentences against this record, including its source.
+// An extra qualification or a different appointment keeps the full summary.
+function curatorHighlightSummary(record, item) {
+  const summary = plain(item?.summary);
+  const title = plain(item?.title);
+  const name = plain(record?.name);
+  const organisation = plain(record?.organisation);
+  if (!name || !title || !organisation || plain(item?.organisation) !== organisation ||
+      !item?.sourceUrl || !record?.sources?.some((source) => source.url === item.sourceUrl)) return summary;
+
+  if (title === plain(record.currentRole) && /^Current at \d{4}-\d{2}-\d{2}$/u.test(item.year) &&
+      (summary === `The official current-role source lists ${name} as ${title}.` ||
+       summary === `The retained current-role source publicly lists ${name} as ${title}.`)) {
+    // The linked title, organisation and as-of date already give the full fact.
+    return "";
+  }
+  const remit = plain(record.programmeAuthority);
+  if (title === "Programme authority" && item.year === "Current published remit" && remit &&
+      summary === `The retained institutional evidence supports the bounded remit: ${remit}.`) {
+    return capitalise(remit) + ".";
+  }
+  if (item.year === "Published public record" &&
+      summary === `An official public page connects the named programme or project to ${name} or to the current institutional remit; individual authorship is not extended beyond the source.`) {
+    return "The connection may be institutional. Check individual credits in the official source.";
+  }
+  return summary;
+}
+
 // CC3: a project role up to its first semicolon, or "" for a role that shows
 // no line (CURATOR_HIDDEN_PROJECT_ROLES).
 function curatorProjectRole(value) {
@@ -43188,6 +43821,7 @@ function curatorNextChecks(record) {
 // - Programme remit: the full remit, when the file shows its first sentence;
 // - Introduction angle: the full angle, when the file shows its middle clause;
 // - Public professional route: the route's note;
+// - Verified highlights: the title and original summary of each shortened item;
 // - Representative projects: CURATOR_PROJECT_ROLE_NOTE, when a project role
 //   is shortened or hidden;
 // - Next checks before outreach: the research lines not shown;
@@ -43198,6 +43832,7 @@ function curatorNextChecks(record) {
 function curatorResearchNote(record) {
   const remit = plain(record?.programmeAuthority);
   const angle = plain(record?.introductionAngle);
+  const highlights = Array.isArray(record?.careerHighlights) ? record.careerHighlights : [];
   const projects = Array.isArray(record?.representativeProjects) ? record.representativeProjects : [];
   const shownLines = new Set(curatorNextChecks(record).flatMap((check) => check.lines));
   const lines = {
@@ -43205,6 +43840,9 @@ function curatorResearchNote(record) {
     "Programme remit": [remitSentenceEnd(remit) >= 0 ? capitalise(remit) : ""],
     "Introduction angle": [curatorIntroductionAngle(angle) !== angle ? angle : ""],
     "Public professional route": [plain(record?.professionalRoute?.note)],
+    "Verified highlights": highlights
+      .filter((item) => curatorHighlightSummary(record, item) !== plain(item?.summary))
+      .map((item) => plain(item.title) + " — " + plain(item.summary)),
     "Representative projects": [
       projects.some((project) => curatorProjectRole(project?.role) !== plain(project?.role)) ? CURATOR_PROJECT_ROLE_NOTE : "",
     ],
@@ -43220,7 +43858,117 @@ function curatorResearchNote(record) {
     .filter((section) => section.lines.length);
 }
 
-return Object.freeze({ CURATOR_HIDDEN_PROJECT_ROLES, CURATOR_BIOGRAPHY_CUTS, CURATOR_INTRODUCTION_ANGLE, CURATOR_NEXT_CHECK_FALLBACK, CURATOR_RESEARCH_NOTE_SECTIONS, CURATOR_STOCK_BIOGRAPHY_SENTENCES, CURATOR_ROLE_REPEAT_LINKING_WORDS, CURATOR_PROJECT_ROLE_NOTE, curatorBiographySentence, curatorBiographyReading, curatorBiography, curatorRemitSentence, curatorProjectRole, curatorIntroductionAngle, curatorPublicLinks, curatorResearchAction, curatorNextChecks, curatorResearchNote });
+return Object.freeze({ curatorDateLabel, CURATOR_HIDDEN_PROJECT_ROLES, CURATOR_BIOGRAPHY_CUTS, CURATOR_INTRODUCTION_ANGLE, CURATOR_NEXT_CHECK_FALLBACK, CURATOR_RESEARCH_NOTE_SECTIONS, CURATOR_STOCK_BIOGRAPHY_SENTENCES, CURATOR_ROLE_REPEAT_LINKING_WORDS, CURATOR_PROJECT_ROLE_NOTE, curatorBiographySentence, curatorBiographyReading, curatorBiography, curatorRemitSentence, curatorHighlightSummary, curatorProjectRole, curatorIntroductionAngle, curatorPublicLinks, curatorResearchAction, curatorNextChecks, curatorResearchNote });
+})();
+const LedgerNavigationRuntime = (() => {
+// Shared between the React interface and the single-file index.
+function mountWorkspaceMenu(nav) {
+  if (!nav) return;
+  const header = nav.closest("header");
+  const button = header.querySelector(".workspace-menu-toggle");
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  const isOpen = () => button.getAttribute("aria-expanded") === "true";
+  const reveal = () => {
+    if (isOpen() || nav.scrollWidth <= nav.clientWidth) return;
+    const tab = nav.querySelector('[aria-current="page"]');
+    if (!tab) return;
+    const frame = nav.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    // Keep navigation horizontal even if the page has been restored mid-file.
+    if (box.left < frame.left - 1) nav.scrollLeft += box.left - frame.left;
+    else if (box.right > frame.right + 1) nav.scrollLeft += box.right - frame.right;
+  };
+  const close = () => {
+    if (!isOpen()) return;
+    button.setAttribute("aria-expanded", "false");
+    reveal();
+  };
+  button.addEventListener("click", () => {
+    if (isOpen()) close();
+    else button.setAttribute("aria-expanded", "true");
+  }, options);
+  header.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isOpen()) {
+      event.preventDefault();
+      close();
+      button.focus();
+    }
+  }, options);
+  nav.addEventListener("click", (event) => {
+    if (event.target.closest("button")) close();
+  }, options);
+  const dismiss = (event) => { if (!header.contains(event.target)) close(); };
+  document.addEventListener("pointerdown", dismiss, options);
+  document.addEventListener("focusin", dismiss, options);
+  window.addEventListener("resize", () => {
+    if (!button.getClientRects().length) close();
+    reveal();
+  }, options);
+  reveal();
+  return () => controller.abort();
+}
+
+function mountGenreMenu(details) {
+  if (!details) return;
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  const dismiss = (event) => {
+    if (details.open && !details.contains(event.target)) details.open = false;
+  };
+  document.addEventListener("pointerdown", dismiss, options);
+  document.addEventListener("focusin", dismiss, options);
+  details.addEventListener("keydown", (event) => {
+    if (!details.open || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    details.open = false;
+    details.querySelector("summary").focus();
+  }, options);
+  return () => controller.abort();
+}
+
+// Treat a deliberate sideways movement as one turn. Leave taps, diagonal
+// scrolling, zoom and browser edge gestures alone.
+function artworkSwipeDirection(dx, dy) {
+  if (Math.abs(dx) < 48 || Math.abs(dx) < 2 * Math.abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
+function mountArtworkSwipes(doc) {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const viewport = doc.defaultView;
+  let start = null;
+  doc.addEventListener('touchstart', event => {
+    start = null;
+    if (event.touches.length !== 1 || viewport.visualViewport?.scale > 1) return;
+    const touch = event.touches[0];
+    if (touch.clientX < 22 || touch.clientX > viewport.innerWidth - 22) return;
+    const frame = event.target.closest('.lightbox-artwork, [data-profile-slideshow] figure > div');
+    if (!frame || event.target.closest('[data-artwork-retry]')) return;
+    const region = frame.closest('.art-lightbox, [data-profile-slideshow]');
+    const controls = region?.querySelectorAll('.lightbox-previous, .lightbox-next, button[aria-controls]');
+    if (controls?.length !== 2 || controls[0].hidden || controls[1].hidden) return;
+    start = { x: touch.clientX, y: touch.clientY, id: touch.identifier, controls };
+  }, { passive: true, signal });
+  doc.addEventListener('touchcancel', () => { start = null; }, { passive: true, signal });
+  doc.addEventListener('touchend', event => {
+    const origin = start;
+    start = null;
+    const touch = event.changedTouches[0];
+    if (!origin || touch?.identifier !== origin.id || event.touches.length || viewport.visualViewport?.scale > 1) return;
+    const direction = artworkSwipeDirection(touch.clientX - origin.x, touch.clientY - origin.y);
+    if (!direction) return;
+    const control = origin.controls[direction > 0 ? 1 : 0];
+    if (!control.isConnected || !control.getClientRects().length) return;
+    if (event.cancelable) event.preventDefault();
+    control.click();
+  }, { passive: false, signal });
+  return () => controller.abort();
+}
+
+return Object.freeze({ mountWorkspaceMenu, mountGenreMenu, artworkSwipeDirection, mountArtworkSwipes });
 })();
 const LedgerPageItemsRuntime = (() => {
 // Which page numbers the ledger page controls show, in the React app and the
@@ -43410,8 +44158,8 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       ];
     })
   );
-  function publicDirectorySearchMatches(handle, query) {
-    const needle = normalizeDirectorySearch(query);
+  // unifiedArtistRows normalizes the query once before walking the directory.
+  function publicDirectorySearchMatches(handle, needle) {
     return !needle || (PUBLIC_DIRECTORY_SEARCH_BY_HANDLE.get(handle) || "").includes(needle);
   }
   const EXHIBITION_RESEARCH_ORDINAL_BY_HANDLE = exhibitionResearchOrdinalMap(
@@ -43599,6 +44347,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     galleriesPeerMessageIsError: false,
     artistCohort: "all",
     allArtistQuery: "",
+    allArtistGenre: false,
     allArtistSchool: "",
     allArtistRating: "",
     allArtistPage: 1,
@@ -43627,6 +44376,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     collectorPortraitUrls: new Map(),
     curatorQuery: "",
     curatorPage: 1,
+    curatorSort: { key: "priority", direction: "asc", selectedId: null },
     curatorResearchNoteId: null,
     curatorExpandedId: null,
     artAdvisorWorkspace: null,
@@ -44466,8 +45216,12 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       '</select></label>';
   }
 
-  function unifiedArtistRows() {
+  function unifiedArtistRows(snapshot = friezeIndexSnapshot()) {
     const needle = normalizeDirectorySearch(state.allArtistQuery);
+    // The same locale rules apply to every comparison, including grade ties.
+    // Reuse one bound comparator for the full sort instead of constructing
+    // thousands of locale-aware comparators on every render.
+    const compareText = new Intl.Collator("en-GB", { sensitivity: "base" }).compare;
     function ratingRank(value) {
       const normalized = String(value || "")
         .trim()
@@ -44483,6 +45237,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     }
     const research = ARTISTS.filter((artist) => {
       if (state.allArtistSchool && artist.school !== state.allArtistSchool) return false;
+      if (state.allArtistGenre) return artist.disciplines.includes(state.allArtistQuery);
       return publicDirectorySearchMatches(artist.handle, needle);
     }).map((artist) => ({
       key: artist.handle,
@@ -44498,8 +45253,8 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       image: artist.image || null,
       artist
     }));
-    const snapshot = friezeIndexSnapshot();
     const applications = (state.allArtistSchool ? [] : snapshot?.leads || []).filter((lead) => {
+      if (state.allArtistGenre) return (lead.disciplines || []).includes(state.allArtistQuery);
       if (!needle) return true;
       return normalizeDirectorySearch(
         lead.name + " " + lead.sourceLabel + " " + (lead.disciplines || []).join(" ")
@@ -44527,11 +45282,11 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       .sort((left, right) => {
       let comparison = 0;
       if (state.allArtistSort === "name") {
-        comparison = left.name.localeCompare(right.name, "en-GB", { sensitivity: "base" });
+        comparison = compareText(left.name, right.name);
       } else if (state.allArtistSort === "school") {
-        comparison = left.school.localeCompare(right.school, "en-GB", { sensitivity: "base" });
+        comparison = compareText(left.school, right.school);
       } else if (state.allArtistSort === "status") {
-        comparison = left.status.localeCompare(right.status, "en-GB", { sensitivity: "base" });
+        comparison = compareText(left.status, right.status);
       } else {
         if (left.kind !== right.kind) return left.kind === "research" ? -1 : 1;
         if (left.ratingRank === null || right.ratingRank === null) {
@@ -44541,7 +45296,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
           comparison = left.ratingRank - right.ratingRank;
         }
       }
-      return direction * comparison || left.name.localeCompare(right.name, "en-GB", { sensitivity: "base" }) || left.kind.localeCompare(right.kind);
+      return direction * comparison || compareText(left.name, right.name) || left.kind.localeCompare(right.kind);
       });
   }
 
@@ -44882,21 +45637,22 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
   function unifiedCareerSignalsMarkup(dossier) {
     const signals = dossier.careerSignals;
     const counts = signals.evidenceCounts;
-    const body =
-      '<div class="all-artist-inline-grid"><article><small>Career record</small><h4>' + escapeHtml(signals.careerProof.label) +
-      '</h4><p>' + escapeHtml(confidencePresentationCopy(signals.careerProof.rationale)) + '</p></article>' +
-      '<article><small>Recent activity</small><h4>' + escapeHtml(signals.momentum.label) + '</h4><p>' +
-      escapeHtml(confidencePresentationCopy(signals.momentum.rationale)) + '</p></article></div>' +
-      '<dl class="all-artist-inline-counts"><div><dt>Qualified presentations</dt><dd>' + counts.qualifiedExhibitions.toLocaleString("en-GB") +
+    const overview = ArtistReadingCabinetRuntime.careerOverview(signals);
+    const body = overview.empty ? '<p>Career assessment pending.</p>' :
+      '<div class="all-artist-inline-grid"><article><small>Career record</small><h4>' + escapeHtml(signals.careerProof.label) + '</h4>' +
+      (overview.showProof ? '<p>' + escapeHtml(confidencePresentationCopy(signals.careerProof.rationale)) + '</p>' : '') +
+      '</article><article><small>Recent activity</small><h4>' + escapeHtml(signals.momentum.label) + '</h4>' +
+      (overview.showMomentum ? '<p>' + escapeHtml(confidencePresentationCopy(signals.momentum.rationale)) + '</p>' : '') +
+      '</article></div><dl class="all-artist-inline-counts"><div><dt>Qualified public presentations</dt><dd>' + counts.qualifiedExhibitions.toLocaleString("en-GB") +
       '</dd></div><div><dt>Recent presentations</dt><dd>' + counts.recentQualifiedExhibitions.toLocaleString("en-GB") +
       '</dd></div><div><dt>Public holdings</dt><dd>' + counts.verifiedPublicHoldings.toLocaleString("en-GB") +
       '</dd></div><div><dt>Explicit representations</dt><dd>' + counts.explicitRepresentations.toLocaleString("en-GB") +
       '</dd></div><div><dt>Qualifying source domains</dt><dd>' + counts.qualifyingSourceDomains.toLocaleString("en-GB") + '</dd></div></dl>' +
-      '<p><strong>Public sales and prices.</strong> ' + escapeHtml(salesEvidenceNote(signals)) + '</p>';
+      '<p><strong>Public sales and prices.</strong> ' + escapeHtml(overview.sales) + '</p>';
     return unifiedProfileDisclosureMarkup({
       handle: dossier.handle,
       sectionKey: "career-public-record",
-      title: "Career And Public Record",
+      title: "Career and Public Record",
       body,
     });
   }
@@ -45297,9 +46053,8 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     const selected = draftSet?.drafts?.[0];
     if (!selected) return "";
     const body = '<div class="all-artist-email-draft-options" role="group" aria-label="Email draft options for ' + escapeHtml(row.name) + '">' +
-      draftSet.drafts.map((draft) => '<button type="button" class="all-artist-email-draft-option" data-email-draft-option="' + escapeHtml(draft.id) + '" aria-pressed="' + String(draft.id === selected.id) + '"><span>' + escapeHtml(draft.label) + '</span><small>' + escapeHtml(draft.rationale) + '</small></button>').join('') +
+      draftSet.drafts.map((draft) => '<button type="button" class="all-artist-email-draft-option" data-email-draft-option="' + escapeHtml(draft.id) + '" aria-pressed="' + String(draft.id === selected.id) + '"><span>' + escapeHtml(draft.label) + '</span></button>').join('') +
       '</div><div class="all-artist-email-draft-editor" data-email-draft-editor data-email-draft-selected="' + escapeHtml(selected.id) + '" aria-label="' + escapeHtml(selected.label + " email editor for " + row.name) + '">' +
-      '<p data-email-draft-rationale>' + escapeHtml(selected.rationale) + '</p>' +
       '<label class="all-artist-email-draft-field"><span>Subject</span><input type="text" data-email-draft-subject value="' + escapeHtml(selected.subject) + '" maxlength="240"></label>' +
       '<label class="all-artist-email-draft-field"><span>Email draft</span><textarea data-email-draft-body maxlength="12000">' + escapeHtml(selected.body) + '</textarea></label>' +
       '<div class="all-artist-email-draft-actions"><button type="button" data-email-draft-copy>Copy subject and email</button><button type="button" data-email-draft-reset>Reset this option</button>' +
@@ -45356,11 +46111,9 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     });
     editor.dataset.emailDraftSelected = id;
     editor.setAttribute("aria-label", draft.label + " email editor for " + (studio.dataset.emailStudioHandle || "this artist"));
-    const rationale = editor.querySelector("[data-email-draft-rationale]");
     const subject = editor.querySelector("[data-email-draft-subject]");
     const body = editor.querySelector("[data-email-draft-body]");
     const status = editor.querySelector("[data-email-draft-status]");
-    if (rationale) rationale.textContent = draft.rationale;
     if (subject) subject.value = edit.subject;
     if (body) body.value = edit.body;
     if (status) status.textContent = reset
@@ -45407,6 +46160,42 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     } catch {
       if (status) status.textContent = "Copy is unavailable in this browser; select the subject and email text manually.";
     }
+  }
+
+  function artworkImageMarkup(src, alt, loading = "eager") {
+    return '<img data-artwork-image="loading" src="' + escapeHtml(src) + '" alt="' + escapeHtml(alt) +
+      '" loading="' + loading + '" draggable="false">' +
+      '<div data-artwork-feedback><div data-artwork-message aria-live="polite" aria-atomic="true">Loading image…</div>' +
+      '<button type="button" data-artwork-retry hidden>Retry image</button></div>';
+  }
+
+  function setArtworkPhase(image, phase) {
+    const frame = image.parentElement;
+    const feedback = frame?.querySelector("[data-artwork-feedback]");
+    if (!feedback) return;
+    image.dataset.artworkImage = phase;
+    image.hidden = phase === "failed";
+    feedback.hidden = phase === "ready";
+    feedback.querySelector("[data-artwork-message]").textContent =
+      phase === "failed" ? "Artwork image unavailable" : phase === "loading" ? "Loading image…" : "";
+    feedback.querySelector("[data-artwork-retry]").hidden = phase !== "failed";
+    const opener = frame.querySelector("[data-lightbox-index]");
+    if (opener) opener.hidden = phase !== "ready";
+  }
+
+  function retryArtworkImage(button) {
+    const image = button.closest("[data-artwork-feedback]")?.previousElementSibling;
+    if (!image?.matches('img[data-artwork-image="failed"]')) return;
+    const target = button.closest("[data-profile-slideshow]") || document.getElementById("lightbox-close");
+    target.focus({ preventScroll: true });
+    // Only reload the failed URL on request. A new element isolates late events
+    // from a previous attempt, even if navigation happens during the request.
+    const replacement = document.createElement("img");
+    replacement.alt = image.alt;
+    replacement.draggable = false;
+    image.replaceWith(replacement);
+    setArtworkPhase(replacement, "loading");
+    replacement.src = image.getAttribute("src");
   }
 
   function showUnifiedProfileSlide(slideshow, requestedIndex) {
@@ -45471,12 +46260,12 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     const publicRecordSpan = careerYears.length
       ? Math.min(...careerYears) + "–" + Math.max(...careerYears)
       : "Ready to build";
-    const profileWorkImage = gallery.find((item) => item.image && item.image.trim())?.image || artist.image || "";
     const profileImage = ArtistProfileImageRuntime.artistProfileVisualFor({
       handle: dossier.handle,
       name: row.name,
       grade: row.rating,
-      workImage: profileWorkImage,
+      // A work used as a list thumbnail still belongs in the complete gallery.
+      workImage: null,
     });
     const portraitImageMarkup = profileImage.imageUrl
       ? '<img src="' + escapeHtml(profileImage.imageUrl) + '" alt="' + escapeHtml(profileImage.label) + '" loading="eager" draggable="false"' +
@@ -45484,13 +46273,10 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
         (profileImage.objectPosition ? ' style="object-position:' + escapeHtml(profileImage.objectPosition) + '"' : '') + '>' +
         '<span role="img" aria-label="Initials fallback for ' + escapeHtml(row.name) + '" hidden>' + escapeHtml(profileImage.initials) + '</span>'
       : '<span role="img" aria-label="Initials fallback for ' + escapeHtml(row.name) + '">' + escapeHtml(profileImage.initials) + '</span>';
-    const profileVisualLabel = profileImage.isPortrait
-      ? row.name + " verified profile portrait"
-      : profileImage.kind === "public-work-image"
-        ? row.name + " documented work preview"
-        : row.name + " initials fallback";
-    const portraitMarkup = '<figure class="all-artist-fixed-portrait" data-profile-portrait data-profile-picture-kind="' + escapeHtml(profileImage.kind) + '" aria-label="' + escapeHtml(profileVisualLabel) + '">' +
-      '<div class="all-artist-fixed-portrait-frame">' + portraitImageMarkup + '</div></figure>';
+    const portraitMarkup = profileImage.isPortrait
+      ? '<figure class="all-artist-fixed-portrait" data-profile-portrait data-profile-picture-kind="' + escapeHtml(profileImage.kind) + '" aria-label="' + escapeHtml(row.name + " verified profile portrait") + '">' +
+        '<div class="all-artist-fixed-portrait-frame">' + portraitImageMarkup + '</div></figure>'
+      : '';
     // galleryIndex lets a slide open the full-screen viewer, which counts by the
     // artist's public gallery rather than by slide position.
     const artworkSlideCandidates = [
@@ -45521,24 +46307,10 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       .filter((slide, index, slides) =>
         slides.findIndex((candidate) => candidate.imageUrl === slide.imageUrl) === index
       );
-    if (!artworkSlides.length) {
-      artworkSlides.push({
-        kind: "placeholder",
-        imageUrl: "",
-        alt: "Public work image ready to add for " + row.name,
-        caption: "",
-        metadata: "",
-        source: "",
-        objectPosition: "",
-      });
-    }
     const profileCarouselId = "all-artist-profile-images-" + String(dossier.handle).replace(/[^a-z0-9-]/gi, "-");
     const profileSlidePosition = 0;
     const profileSlidesMarkup = artworkSlides.map((slide, index) => {
-      const imageMarkup = slide.imageUrl
-        ? '<img src="' + escapeHtml(slide.imageUrl) + '" alt="' + escapeHtml(slide.alt) + '" loading="' + (index === profileSlidePosition ? 'eager' : 'lazy') + '" draggable="false"' +
-          '><div class="all-artist-inline-image-unavailable" role="img" aria-label="Artwork image ready to add for ' + escapeHtml(row.name) + '" hidden>Artwork image ready to add</div>'
-        : '<div class="all-artist-inline-image-unavailable" role="img" aria-label="' + escapeHtml(slide.alt) + '">Public work image ready to add</div>';
+      const imageMarkup = artworkImageMarkup(slide.imageUrl, slide.alt, index === profileSlidePosition ? "eager" : "lazy");
       const captionMarkup = slide.caption || slide.metadata || slide.source
         ? '<figcaption class="all-artist-carousel-caption"><div>' +
           (slide.caption ? '<p>' + escapeHtml(slide.caption) + '</p>' : '') +
@@ -45546,17 +46318,19 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
           '</div>' + safeExternalLinkMarkup(slide.source, "Image source ↗") + '</figcaption>'
         : '';
       const openButtonMarkup = slide.imageUrl && slide.galleryIndex >= 0
-        ? '<button type="button" class="all-artist-carousel-open" data-lightbox-handle="' + escapeHtml(artist.handle) + '" data-lightbox-index="' + slide.galleryIndex + '" aria-label="' + escapeHtml("Open " + slide.alt + " full screen") + '"></button>'
+        ? '<button type="button" class="all-artist-carousel-open" hidden data-lightbox-handle="' + escapeHtml(artist.handle) + '" data-lightbox-index="' + slide.galleryIndex + '" aria-label="' + escapeHtml("Open " + slide.alt + " full screen") + '"></button>'
         : '';
       return '<figure class="all-artist-carousel-slide" data-profile-slide data-slide-index="' + index + '" data-slide-kind="' + escapeHtml(slide.kind) + '"' +
         (index === profileSlidePosition ? '' : ' hidden') + '><div class="all-artist-carousel-frame">' + imageMarkup + openButtonMarkup + '</div>' + captionMarkup + '</figure>';
     }).join('');
-    const profileCarouselMarkup = '<div class="all-artist-hero-carousel" data-profile-slideshow data-profile-handle="' + escapeHtml(dossier.handle) + '" role="region" aria-roledescription="carousel" aria-label="' + escapeHtml(row.name) + ' artwork slideshow" tabindex="' + (artworkSlides.length > 1 ? '0' : '-1') + '">' +
+    const profileCarouselMarkup = !artworkSlides.length
+      ? '<p class="all-artist-empty-gallery">No public artwork image recorded.</p>'
+      : '<div class="all-artist-hero-carousel" data-profile-slideshow data-profile-handle="' + escapeHtml(dossier.handle) + '" role="region" aria-roledescription="carousel" aria-label="' + escapeHtml(row.name) + ' artwork slideshow" tabindex="' + (artworkSlides.length > 1 ? '0' : '-1') + '">' +
       '<div class="all-artist-carousel-stage" id="' + escapeHtml(profileCarouselId) + '">' + profileSlidesMarkup + '</div>' +
-      '<div class="all-artist-carousel-controls"><p class="all-artist-carousel-status" data-profile-slide-status role="status" aria-live="polite" aria-atomic="true">Image ' + (profileSlidePosition + 1) + ' of ' + artworkSlides.length + '</p><div>' +
-      '<button type="button" data-profile-slide-previous aria-label="Previous image for ' + escapeHtml(row.name) + '" aria-controls="' + escapeHtml(profileCarouselId) + '"' + (artworkSlides.length < 2 ? ' disabled' : '') + '>← Previous</button>' +
-      '<button type="button" data-profile-slide-next aria-label="Next image for ' + escapeHtml(row.name) + '" aria-controls="' + escapeHtml(profileCarouselId) + '"' + (artworkSlides.length < 2 ? ' disabled' : '') + '>Next →</button>' +
-      '</div></div></div>';
+      (artworkSlides.length > 1 ? '<div class="all-artist-carousel-controls"><p class="all-artist-carousel-status" data-profile-slide-status role="status" aria-live="polite" aria-atomic="true">Image ' + (profileSlidePosition + 1) + ' of ' + artworkSlides.length + '</p><div>' +
+      '<button type="button" data-profile-slide-previous aria-label="Previous image for ' + escapeHtml(row.name) + '" aria-controls="' + escapeHtml(profileCarouselId) + '">← Previous</button>' +
+      '<button type="button" data-profile-slide-next aria-label="Next image for ' + escapeHtml(row.name) + '" aria-controls="' + escapeHtml(profileCarouselId) + '">Next →</button>' +
+      '</div></div>' : '') + '</div>';
     const ratingDate = dossier.editorialRating.asOf || dossier.researchProvenance.latestClaimCheckedAt || "date ready to confirm";
     const publicEvidenceDate = dossier.researchProvenance.latestClaimCheckedAt || ratingDate;
     const formattedRatingDate = relationshipHumanDate(ratingDate);
@@ -45838,12 +46612,15 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     });
   }
 
+  let artistReturnAnchor = null;
   function focusUnifiedProfile(key) {
     requestAnimationFrame(() => {
       const panel = document.getElementById(
         "all-artist-profile-" + String(key).replace(/[^a-z0-9-]/gi, "-")
       );
-      panel?.scrollIntoView({ block: "nearest" });
+      if (state.allArtistOpenKey !== key) return;
+      if (panel?.matches('[data-cabinet-kind="research"]')) ArtistReadingCabinetRuntime.alignArtistProfile(panel);
+      else panel?.scrollIntoView({ block: "nearest" });
       const profileFocus = panel?.matches("[data-unified-profile-focus]")
         ? panel
         : panel?.querySelector(
@@ -45863,6 +46640,8 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     const panelId = opener?.getAttribute("aria-controls");
     state.allArtistOpenKey = null;
     if (opener && panelId) {
+      disposeArtistReadingCabinet();
+      disposeArtistReadingCabinet = () => {};
       document.getElementById(panelId)?.remove();
       opener.closest(".all-artist-row")?.classList.remove("is-open");
       opener.setAttribute("aria-expanded", "false");
@@ -45870,7 +46649,15 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
         "aria-label",
         (opener.getAttribute("aria-label") || "").replace(/^Close /, "Open ")
       );
-      if (restoreFocus) opener.focus({ preventScroll: true });
+      if (restoreFocus) {
+        opener.focus({ preventScroll: true });
+        if (artistReturnAnchor?.key === key && artistReturnAnchor.width === window.innerWidth) {
+          window.scrollBy({ top: opener.getBoundingClientRect().top - artistReturnAnchor.top, behavior: "instant" });
+        } else {
+          opener.scrollIntoView({ block: "center", behavior: "instant" });
+        }
+      }
+      artistReturnAnchor = null;
     } else {
       renderUnifiedArtistIndex();
       if (restoreFocus) {
@@ -45971,13 +46758,15 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       : '<span class="all-artist-name-word">' + escapeHtml(part) + '</span>').join(" ");
   }
 
+  let genreMenuBinding;
   function renderUnifiedArtistIndex() {
     disposePublicBriefEditor();
     disposePublicBriefEditor = () => {};
     disposeArtistReadingCabinet();
     disposeArtistReadingCabinet = () => {};
     loadUnifiedColumnWidths();
-    const rows = unifiedArtistRows();
+    const genreSnapshot = friezeIndexSnapshot();
+    const rows = unifiedArtistRows(genreSnapshot);
     const pageCount = unifiedPageCount(rows.length);
     state.allArtistPage = Math.min(Math.max(1, state.allArtistPage), pageCount);
     const start = (state.allArtistPage - 1) * state.allArtistPageSize;
@@ -46002,18 +46791,26 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
         : '') + '</span>';
     const visibleFirst = rows.length ? start + 1 : 0;
     const visibleLast = Math.min(rows.length, start + state.allArtistPageSize);
-    document.getElementById("all-artist-visible-range").textContent =
-      visibleFirst.toLocaleString("en-GB") + "–" + visibleLast.toLocaleString("en-GB") + " shown";
-    document.getElementById("all-artist-sort-context").textContent =
-      allArtistSortDescription() +
-      (state.allArtistSchool ? " · School: " + state.allArtistSchool : "") +
-      (state.allArtistRating ? " · Rating: " + applicationGradeTextDisplay(state.allArtistRating) : "");
+    document.getElementById("all-artist-visible-range").textContent = rows.length
+      ? visibleFirst.toLocaleString("en-GB") + "–" + visibleLast.toLocaleString("en-GB") + " of " + rows.length.toLocaleString("en-GB")
+      : "";
+    document.getElementById("all-artist-sort-context").textContent = [
+      state.allArtistSchool ? "School: " + state.allArtistSchool : "",
+      state.allArtistRating ? "Rating: " + applicationGradeTextDisplay(state.allArtistRating) : "",
+    ].filter(Boolean).join(" · ");
+    document.querySelector("#all-artist-directory .all-artist-empty").hidden = rows.length > 0;
+    document.getElementById("artist-filter-clear").hidden = !(state.allArtistQuery || state.allArtistSchool || state.allArtistRating);
     const genreOptions = document.getElementById("all-artist-genre-options");
-    if (genreOptions && !genreOptions.dataset.ready) {
-      const indexedGenres = Array.from(new Set(rows.flatMap((row) =>
-        (row.kind === "research" ? row.artist.disciplines : row.lead.disciplines || [])
-          .filter((discipline) => discipline !== "Practice not stated")
-      ))).sort((left, right) => left.localeCompare(right, "en-GB"));
+    // A query or a direct artist link must never restrict the menu. Refresh it
+    // when applications are unlocked, replaced, or hidden again.
+    const binding = genreSnapshot?.binding ?? null;
+    if (genreOptions && genreMenuBinding !== binding) {
+      const disciplines = [
+        ...ARTISTS.flatMap((artist) => artist.disciplines),
+        ...(genreSnapshot?.leads ?? []).flatMap((lead) => lead.disciplines || []),
+      ];
+      const indexedGenres = Array.from(new Set(disciplines.filter((discipline) => discipline !== "Practice not stated")))
+        .sort((left, right) => left.localeCompare(right, "en-GB"));
       genreOptions.innerHTML =
         '<button class="all-artist-genre-option" type="button" data-all-artist-genre="" aria-label="Show all genres">All genres</button>' +
         indexedGenres.map((genre) =>
@@ -46021,12 +46818,12 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
           escapeHtml(genre) + '" aria-label="Show artists working in ' +
           escapeHtml(genre) + '">' + escapeHtml(genre) + '</button>'
         ).join("");
-      genreOptions.dataset.ready = "true";
+      genreMenuBinding = binding;
     }
     genreOptions?.querySelectorAll("[data-all-artist-genre]").forEach((button) => {
       button.setAttribute(
         "aria-pressed",
-        String((button.dataset.allArtistGenre || "") === state.allArtistQuery)
+        String((button.dataset.allArtistGenre || "") === (state.allArtistGenre ? state.allArtistQuery : ""))
       );
     });
     document.getElementById("all-artist-list").innerHTML = shown.map((row, index) => {
@@ -46086,8 +46883,9 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
         selectors: { body: ".all-artist-inline-scroll", utilities: ":scope > header, .application-profile-navigation, .all-artist-inline-navigation" },
       });
     }
-    const pagination = unifiedPaginationMarkup(rows.length);
-    document.getElementById("all-artist-pagination-bottom").innerHTML = pagination;
+    const pagination = document.getElementById("all-artist-pagination-bottom");
+    pagination.hidden = !rows.length;
+    pagination.innerHTML = rows.length ? unifiedPaginationMarkup(rows.length) : "";
     void hydrateApplicationThumbnails();
     void hydrateExpandedApplicationMedia();
   }
@@ -49075,12 +49873,51 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     ].join(" "));
   }
 
+  const curatorCollator = new Intl.Collator("en-GB", { sensitivity: "base", numeric: true });
+
+  function compareCurators(left, right, { key, direction, selectedId }) {
+    let primary = 0;
+    if (key === "name") primary = curatorCollator.compare(left.name, right.name);
+    if (key === "focus") primary = curatorCollator.compare(left.specialties[0] ?? "", right.specialties[0] ?? "");
+    if (key === "priority") primary = curatorCollator.compare(left.priority, right.priority) || right.fitScore - left.fitScore;
+    if (key === "open") primary = Number(left.id === selectedId) - Number(right.id === selectedId);
+    if (!primary) primary = left.rank - right.rank;
+    return direction === "desc" ? -primary : primary;
+  }
+
+  function changeCuratorSort(key) {
+    const sort = state.curatorSort;
+    const direction = sort.key === key
+      ? (sort.direction === "asc" ? "desc" : "asc")
+      : (key === "open" ? "desc" : "asc");
+    // Keep the order stable until the user requests another sort.
+    state.curatorSort = { key, direction, selectedId: key === "open" ? state.curatorExpandedId : null };
+    state.curatorPage = 1;
+    renderCurators();
+  }
+
+  function syncCuratorSort() {
+    const { key, direction } = state.curatorSort;
+    const description = direction === "asc" ? "ascending" : "descending";
+    document.querySelectorAll("[data-curator-sort]").forEach((button) => {
+      const active = button.dataset.curatorSort === key;
+      const initial = button.dataset.curatorSort === "open" ? "descending" : "ascending";
+      button.setAttribute("aria-pressed", String(active));
+      button.setAttribute("aria-label", button.textContent + (active ? ", sorted " + description : ", sort " + initial));
+      button.dataset.direction = active ? direction : "";
+    });
+    document.getElementById("curators-sort-key").value = key;
+    const toggle = document.getElementById("curators-sort-direction");
+    toggle.textContent = direction === "asc" ? "↑" : "↓";
+    toggle.setAttribute("aria-label", direction === "asc" ? "Sort descending" : "Sort ascending");
+  }
+
   function visibleCurators() {
     const terms = normalizeDirectorySearch(state.curatorQuery).split(/\s+/u).filter(Boolean);
     return CURATORS.filter((record) => {
       const haystack = curatorSearchText(record);
       return !terms.length || terms.every((term) => haystack.includes(term));
-    });
+    }).sort((a, b) => compareCurators(a, b, state.curatorSort));
   }
 
   function curatorSourceMarkup(record) {
@@ -49120,7 +49957,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       : "<p>" + escapeHtml(emptyLabel) + "</p>";
   }
 
-  function curatorDeepListMarkup(items, kind) {
+  function curatorDeepListMarkup(items, kind, record) {
     const rows = Array.isArray(items) ? items : [];
     if (!rows.length) {
       return kind === "career"
@@ -49132,12 +49969,12 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       const title = curatorText(item.title);
       const organisation = kind === "career" ? curatorText(item.organisation) : curatorText(item.venue);
       const summary = kind === "career"
-        ? curatorText(item.summary)
+        ? CuratorDisplayTextRuntime.curatorHighlightSummary(record, item)
         : CuratorDisplayTextRuntime.curatorProjectRole(item.role);
       const titleMarkup = url
         ? '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">' + escapeHtml(title) + ' <span aria-hidden="true">↗</span></a>'
         : '<strong>' + escapeHtml(title) + '</strong>';
-      return '<li><span>' + escapeHtml(curatorText(item.year, "Date ready to confirm")) + '</span><div>' +
+      return '<li><span>' + escapeHtml(CuratorDisplayTextRuntime.curatorDateLabel(curatorText(item.year, "Date ready to confirm"))) + '</span><div>' +
         titleMarkup + '<strong>' + escapeHtml(organisation) + '</strong>' + (summary ? '<p>' + escapeHtml(summary) + '</p>' : '') + '</div></li>';
     }).join("") + "</ol>";
   }
@@ -49200,7 +50037,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
         '<section class="curators-card"><h4>Introduction angle</h4><p>' +
           escapeHtml(curatorText(CuratorDisplayTextRuntime.curatorIntroductionAngle(record.introductionAngle))) + '</p></section>' +
         '<section class="curators-card"><h4>' + (record.careerHighlights?.length || 0) + ' verified highlights</h4>' +
-          curatorDeepListMarkup(record.careerHighlights, "career") + '</section>' +
+          curatorDeepListMarkup(record.careerHighlights, "career", record) + '</section>' +
         '<section class="curators-card"><h4>' + (record.representativeProjects?.length || 0) + ' representative projects</h4>' +
           curatorDeepListMarkup(record.representativeProjects, "projects") + '</section>' +
         '<section class="curators-card"><h4>Next checks before outreach</h4>' +
@@ -49250,13 +50087,15 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
   function renderCurators() {
     if (state.curatorResearchNoteId !== state.curatorExpandedId) state.curatorResearchNoteId = null;
     const allRecords = visibleCurators();
+    syncCuratorSort();
+    const selectedIndex = allRecords.findIndex((row) => row.id === state.curatorExpandedId);
+    if (selectedIndex >= 0) state.curatorPage = Math.floor(selectedIndex / CURATOR_PAGE_SIZE) + 1;
     const pageCount = Math.max(1, Math.ceil(allRecords.length / CURATOR_PAGE_SIZE));
     state.curatorPage = Math.min(state.curatorPage, pageCount);
     const start = (state.curatorPage - 1) * CURATOR_PAGE_SIZE;
     const pageRecords = allRecords.slice(start, start + CURATOR_PAGE_SIZE);
     document.getElementById("curators-result-status").innerHTML = allRecords.length
-      ? '<strong>' + allRecords.length.toLocaleString("en-GB") + '</strong> London-based curators' +
-        (state.curatorQuery.trim() ? " match this search" : " ranked for Gallery 44 review")
+      ? '<strong>' + (start + 1) + '–' + (start + pageRecords.length) + '</strong> of ' + allRecords.length
       : '<strong>Adjust the curator search.</strong> Try a name, organisation, medium or programme.';
     const pagination = curatorPaginationMarkup(allRecords.length, pageCount, start);
     document.getElementById("curators-pagination-bottom").innerHTML = pagination;
@@ -49267,8 +50106,8 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
         "Focus ready to confirm";
       return '<li class="curators-row"><button class="curators-row-main" id="curator-trigger-' +
         escapeHtml(safeId) + '" type="button" data-curator-id="' + escapeHtml(record.id) +
-        '" aria-expanded="' + String(open) + '" aria-controls="curator-dossier-' + escapeHtml(safeId) +
-        '"><span class="curators-identity">' + curatorPortraitMarkup(record, "small") +
+        '" aria-expanded="' + String(open) + '"' + (open ? ' aria-controls="curator-dossier-' + escapeHtml(safeId) + '"' : "") +
+        '><span class="curators-identity">' + curatorPortraitMarkup(record, "small") +
         '<span><span class="curators-rank">' + escapeHtml(String(record.rank).padStart(2, "0")) +
         '</span><strong>' +
         escapeHtml(record.name) + '</strong><small>' + escapeHtml(record.currentRole + " · " + record.organisation) +
@@ -49293,7 +50132,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     renderCurators();
     if (updateUrl) syncCuratorUrl();
     if (restoreFocus) requestAnimationFrame(() =>
-      document.getElementById("curator-trigger-" + curatorDomId(curatorId))?.focus({ preventScroll: true })
+      document.getElementById("curator-trigger-" + curatorDomId(curatorId))?.focus()
     );
   }
 
@@ -49924,6 +50763,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     if (!artist) return;
     showWorkspace("artists");
     state.allArtistQuery = artist.handle;
+    state.allArtistGenre = false;
     state.allArtistSchool = "";
     state.allArtistRating = "";
     state.allArtistPage = 1;
@@ -50321,7 +51161,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
 
   function openLightbox(handle, requestedIndex = null, trigger = null) {
     const artist = ARTISTS.find((item) => item.handle === handle);
-    if (!artist) return;
+    if (!artist?.gallery?.length) return;
     const position = Number.isInteger(requestedIndex)
       ? Math.max(0, Math.min(requestedIndex, artist.gallery.length - 1))
       : Math.min(state.galleryPositions[handle] || 0, artist.gallery.length - 1);
@@ -50339,11 +51179,11 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     const artist = ARTISTS.find((item) => item.handle === lightboxState.handle);
     if (!artist) return;
     const artwork = artist.gallery[lightboxState.index];
-    const image = document.getElementById("lightbox-image");
-    image.src = artwork.image || "";
-    image.alt = artwork.alt;
-    image.hidden = !artwork.image;
-    document.getElementById("lightbox-unavailable").hidden = Boolean(artwork.image);
+    const frame = document.getElementById("lightbox-artwork");
+    if (frame.contains(document.activeElement)) document.getElementById("lightbox-close").focus();
+    frame.innerHTML = artwork.image
+      ? artworkImageMarkup(artwork.image, artwork.alt)
+      : '<div class="lightbox-unavailable" role="status">No public artwork image recorded.</div>';
     // One image: the arrows would only show the same image again.
     document.getElementById("lightbox-previous").hidden = artist.gallery.length < 2;
     document.getElementById("lightbox-next").hidden = artist.gallery.length < 2;
@@ -50352,8 +51192,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       " of " + artist.gallery.length + "</span><span>" +
       escapeHtml(artwork.alt) + "</span>" +
       (artwork.metadata ? "<span>Source metadata: " + escapeHtml(artwork.metadata) + "</span>" : "") +
-      "<a href=\"" +
-      escapeHtml(artwork.source) + "\" target=\"_blank\" rel=\"noreferrer\">View source ↗</a>";
+      safeExternalLinkMarkup(artwork.source, "View source ↗");
   }
 
   function moveLightbox(offset) {
@@ -50369,7 +51208,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     const lightbox = document.getElementById("art-lightbox");
     if (lightbox.hidden) return;
     lightbox.hidden = true;
-    document.getElementById("lightbox-image").src = "";
+    document.getElementById("lightbox-artwork").replaceChildren();
     document.body.style.overflow = previousBodyOverflow;
     if (lightboxTrigger instanceof HTMLElement) lightboxTrigger.focus();
     lightboxTrigger = null;
@@ -50377,15 +51216,12 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     previousBodyOverflow = "";
   }
 
-  // Built once per artist at startup, not once per artist per keystroke. This
-  // join used to run 1,354 times for every character typed, which is where the
-  // 168 ms keystroke latency in the 3 August audit came from. The record set is
-  // immutable, so the blob can never go stale.
-  const SEARCH_TEXT = new Map(
-    ARTISTS.map((artist) => [
-      artist.handle,
-      [
-
+  // The review desk has a separate evidence search. Build each immutable
+  // entry only when a nonempty review query actually needs it.
+  const SEARCH_TEXT = new Map();
+  function reviewSearchText(artist) {
+    if (!SEARCH_TEXT.has(artist.handle)) {
+      SEARCH_TEXT.set(artist.handle, [
             artist.name,
             artist.handle,
             instagramHandle(artist) || "",
@@ -50447,9 +51283,10 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
             artist.dossier.careerSignals.momentum.label,
             artist.dossier.careerSignals.momentum.rationale,
             artist.dossier.careerSignals.salesEvidence.note
-      ].join(" ").toLowerCase()
-    ])
-  );
+      ].join(" ").toLowerCase());
+    }
+    return SEARCH_TEXT.get(artist.handle);
+  }
 
   // Each record is tested against every facet independently and the results are
   // kept rather than collapsed. That is what makes honest facet counts possible:
@@ -50544,8 +51381,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
   function facetMatches() {
     const query = state.query.trim().toLowerCase();
     return ARTISTS.map((artist) => {
-      const text = SEARCH_TEXT.get(artist.handle);
-      const queryMatch = !query || text.includes(query);
+      const queryMatch = !query || reviewSearchText(artist).includes(query);
       const yearMatch = state.year === "all" || String(artist.year) === state.year;
       const gradeMatch =
         state.grade === "all" ||
@@ -57083,6 +57919,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       closeGallery44Chat(false);
       showWorkspace("artists");
       state.allArtistQuery = artist.handle;
+      state.allArtistGenre = false;
       state.allArtistSchool = "";
       state.allArtistRating = "";
       state.allArtistPage = 1;
@@ -57404,38 +58241,13 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     button.addEventListener("click", () => showWorkspace(button.dataset.workspaceTarget));
   });
 
-  function alignWorkspaceNavEnd(nav) {
-    // Phones: the tab row comes to rest at the start of a tab (see the
-    // stylesheet). At its far end it could still stop part-way through one,
-    // beside Chat, so the row gets just enough room at its end for that last
-    // resting place to be the start of a tab too.
-    nav.style.removeProperty("--g44-nav-end-extra");
-    const style = getComputedStyle(nav);
-    if (style.scrollSnapType === "none" || nav.scrollWidth <= nav.clientWidth) return;
-    const inset = parseFloat(style.scrollPaddingInlineStart) || 0;
-    const max = nav.scrollWidth - nav.clientWidth;
-    const origin = nav.getBoundingClientRect().left + nav.clientLeft - nav.scrollLeft;
-    const stops = [...nav.querySelectorAll("button")]
-      .map((button) => button.getBoundingClientRect().left - origin - inset)
-      .filter((stop) => stop >= max - 0.5);
-    if (!stops.length) return;
-    const extra = Math.min(...stops) - max;
-    if (extra > 0.5) nav.style.setProperty("--g44-nav-end-extra", Math.ceil(extra) + "px");
-  }
+  LedgerNavigationRuntime.mountWorkspaceMenu(document.getElementById("workspace-menu"));
+  LedgerNavigationRuntime.mountArtworkSwipes(document);
+  LedgerNavigationRuntime.mountGenreMenu(document.querySelector(".all-artist-genre-index"));
 
-  {
-    const nav = document.querySelector(".masthead-shell .workspace-nav");
-    if (nav) {
-      const align = () => alignWorkspaceNavEnd(nav);
-      align();
-      if (typeof ResizeObserver !== "undefined") {
-        const observer = new ResizeObserver(align);
-        observer.observe(nav, { box: "border-box" });
-        nav.querySelectorAll("button").forEach((button) => observer.observe(button, { box: "border-box" }));
-      }
-    }
-  }
-
+  document.getElementById("curators-sort-key").addEventListener("change", (event) => {
+    changeCuratorSort(event.target.value);
+  });
   document.getElementById("curators-search").addEventListener("input", (event) => {
     state.curatorQuery = event.target.value;
     state.curatorPage = 1;
@@ -57450,6 +58262,11 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     state.curatorResearchNoteId = note.open ? note.dataset.curatorResearchNote : null;
   }, true);
   document.getElementById("curators-workspace").addEventListener("click", (event) => {
+    const sortButton = event.target.closest("[data-curator-sort], #curators-sort-direction");
+    if (sortButton) {
+      changeCuratorSort(sortButton.dataset.curatorSort || state.curatorSort.key);
+      return;
+    }
     const closeButton = event.target.closest("[data-close-curator]");
     if (closeButton) {
       closeCuratorDossier();
@@ -57461,7 +58278,9 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       state.curatorExpandedId = null;
       syncCuratorUrl();
       renderCurators();
-      document.getElementById("curators-result-status").scrollIntoView({ behavior: "auto", block: "start" });
+      const results = document.getElementById("curators-result-status");
+      results.focus({ preventScroll: true });
+      results.scrollIntoView({ behavior: "auto", block: "start" });
       return;
     }
     const rowButton = event.target.closest("[data-curator-id]");
@@ -57476,7 +58295,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     syncCuratorUrl(curatorId);
     requestAnimationFrame(() => {
       const heading = document.getElementById("curator-dossier-title-" + curatorDomId(curatorId));
-      heading?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      heading?.scrollIntoView({ behavior: "auto", block: "nearest" });
       heading?.focus({ preventScroll: true });
     });
   });
@@ -57988,9 +58807,17 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     requestAnimationFrame(() => document.getElementById("all-artist-results")?.focus());
   });
 
+  document.getElementById("artist-filter-clear").addEventListener("click", () => {
+    const search = document.getElementById("all-artist-search");
+    search.value = "";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    search.focus();
+  });
+
   document.getElementById("all-artist-search").addEventListener("input", (event) => {
     state.allArtistOpenKey = null;
     state.allArtistQuery = event.target.value;
+    state.allArtistGenre = false;
     state.allArtistSchool = "";
     state.allArtistRating = "";
     state.allArtistPage = 1;
@@ -57998,9 +58825,10 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
   });
 
   ArtistSavedSearchRuntime.mountArtistSavedSearches(document.getElementById("artist-saved-searches"), {
-    getSearch: () => ({ query: state.allArtistQuery, school: state.allArtistSchool, rating: state.allArtistRating, sort: state.allArtistSort, direction: state.allArtistSortDirection }),
+    getSearch: () => ({ query: state.allArtistQuery, genre: state.allArtistGenre, school: state.allArtistSchool, rating: state.allArtistRating, sort: state.allArtistSort, direction: state.allArtistSortDirection }),
     applySearch: saved => {
       state.allArtistQuery = saved.query; state.allArtistSchool = saved.school; state.allArtistRating = saved.rating;
+      state.allArtistGenre = saved.genre === true;
       state.allArtistSort = saved.sort; state.allArtistSortDirection = saved.direction; state.allArtistOpenKey = null; state.allArtistPage = 1;
       document.getElementById("all-artist-search").value = saved.query;
       renderUnifiedArtistIndex();
@@ -58100,6 +58928,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     if (!genreButton) return;
     state.allArtistOpenKey = null;
     state.allArtistQuery = genreButton.dataset.allArtistGenre || "";
+    state.allArtistGenre = Boolean(state.allArtistQuery);
     state.allArtistSchool = "";
     state.allArtistRating = "";
     state.allArtistPage = 1;
@@ -58111,6 +58940,11 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
 
   document.getElementById("all-artist-list").addEventListener("click", (event) => {
     const profileSlideshow = event.target.closest("[data-profile-slideshow]");
+    const retry = event.target.closest("[data-artwork-retry]");
+    if (profileSlideshow && retry) {
+      retryArtworkImage(retry);
+      return;
+    }
     if (profileSlideshow && event.target.closest("[data-profile-slide-previous]")) {
       moveUnifiedProfileSlide(profileSlideshow, -1);
       return;
@@ -58140,6 +58974,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       const rating = ratingButton.dataset.allArtistRating || "";
       state.allArtistOpenKey = null;
       state.allArtistQuery = "";
+      state.allArtistGenre = false;
       state.allArtistSchool = "";
       state.allArtistRating = RatingFilterRuntime.sameRating(state.allArtistRating, rating) ? "" : rating;
       state.allArtistPage = 1;
@@ -58153,6 +58988,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       const school = schoolButton.dataset.allArtistSchool || "";
       state.allArtistOpenKey = null;
       state.allArtistQuery = "";
+      state.allArtistGenre = false;
       state.allArtistSchool = state.allArtistSchool === school ? "" : school;
       state.allArtistRating = "";
       state.allArtistPage = 1;
@@ -58165,6 +59001,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     if (disciplineButton) {
       state.allArtistOpenKey = null;
       state.allArtistQuery = disciplineButton.dataset.allArtistDiscipline || "";
+      state.allArtistGenre = Boolean(state.allArtistQuery);
       state.allArtistSchool = "";
       state.allArtistRating = "";
       state.allArtistPage = 1;
@@ -58220,6 +59057,9 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
       closeUnifiedProfile();
       return;
     }
+    artistReturnAnchor = {
+      key: button.dataset.unifiedKey, top: button.getBoundingClientRect().top, width: window.innerWidth,
+    };
     state.allArtistOpenKey = button.dataset.unifiedKey;
     renderUnifiedArtistIndex();
     focusUnifiedProfile(state.allArtistOpenKey);
@@ -59103,11 +59943,21 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     if (stage) openLightbox(stage.dataset.expandHandle, null, stage);
   });
 
+  document.addEventListener("load", (event) => {
+    const image = event.target;
+    if (image instanceof HTMLImageElement && image.hasAttribute("data-artwork-image")) {
+      setArtworkPhase(image, "ready");
+    }
+  }, true);
   // A recorded image that will not load and no recorded image at all are
   // different research facts. Capture-phase, because "error" does not bubble.
   document.addEventListener("error", (event) => {
     const image = event.target;
     if (!(image instanceof HTMLImageElement)) return;
+    if (image.hasAttribute("data-artwork-image")) {
+      setArtworkPhase(image, "failed");
+      return;
+    }
     const slide = image.closest("[data-profile-slide]");
     const portrait = image.closest("[data-profile-picture-kind]");
     if (!slide && !portrait) return;
@@ -59130,6 +59980,10 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     openLightbox(stage.dataset.expandHandle);
   });
 
+  document.getElementById("lightbox-artwork").addEventListener("click", (event) => {
+    const retry = event.target.closest("[data-artwork-retry]");
+    if (retry) retryArtworkImage(retry);
+  });
   document.getElementById("lightbox-close").addEventListener("click", closeLightbox);
   document.getElementById("lightbox-previous").addEventListener("click", () => moveLightbox(-1));
   document.getElementById("lightbox-next").addEventListener("click", () => moveLightbox(1));
@@ -59187,7 +60041,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     if (event.key === "ArrowRight") moveLightbox(1);
     if (event.key === "Tab" && lightboxState) {
       const controls = document.getElementById("art-lightbox").querySelectorAll(
-        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        'a[href], button:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'
       );
       if (!controls.length) return;
       const first = controls[0];
@@ -59370,6 +60224,7 @@ return Object.freeze({ LEDGER_PAGE_WIDTHS, ledgerPageItems });
     initialPublicUrl.searchParams.set("artist", initialArtist.handle);
     state.artistCohort = "all";
     state.allArtistQuery = initialArtist.handle;
+    state.allArtistGenre = false;
     state.allArtistPage = 1;
     state.allArtistOpenKey = initialArtist.handle;
     document.getElementById("all-artist-search").value = initialArtist.handle;
