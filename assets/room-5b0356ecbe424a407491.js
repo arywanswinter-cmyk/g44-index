@@ -1,0 +1,1264 @@
+const RoomDiscovery = (() => {
+// Use catalogue memberships, never text in biographies, to connect artists.
+// Names serve only to *exclude* possible duplicates across school records.
+function createDiscovery({ artists, shows = [], places = [], wall = [] }) {
+  const byId = new Map(artists.map((a) => [a.handle, a]));
+  const names = new Map();
+  const covers = new Map(wall);
+  const evidence = new Map();
+  const practices = new Map();
+  const programmes = new Map();
+  const placeLabels = {
+    "exhibition-organiser": "Organiser",
+    "explicit-representation": "Gallery",
+    "gallery-relationship": "Gallery",
+    "public-collection": "Collection",
+  };
+
+  function record(kind, index, row, label, title) {
+    if (!label || !title) return;
+    const members = [...new Set(row.artistHandles)].filter((k) => byId.has(k)).sort();
+    if (members.length < 2) return;
+    const group = { members, context: { kind, index, reason: label + " · " + title } };
+    for (const k of members) {
+      if (!evidence.has(k)) evidence.set(k, []);
+      evidence.get(k).push(group);
+    }
+  }
+  shows.forEach((s, i) => record("show", i, s, "Exhibition", s.title));
+  places.forEach((p, i) => record("place", i, p, placeLabels[p.type], p.name));
+
+  function programme(a) {
+    return a.school && a.course && a.year && JSON.stringify([a.school, a.course, a.year]);
+  }
+  for (const handle of [...byId.keys()].sort()) {
+    const a = byId.get(handle);
+    names.set(handle, a.name.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+    for (const tag of new Set(a.disciplines)) {
+      if (!tag) continue;
+      if (!practices.has(tag))
+        practices.set(tag, { members: [], context: { kind: "discipline", tag, reason: "Practice · " + tag } });
+      practices.get(tag).members.push(handle);
+    }
+    const key = programme(a);
+    if (!key) continue;
+    if (!programmes.has(key))
+      programmes.set(key, {
+        members: [],
+        context: { kind: "programme", reason: "Same programme and year · " + a.course },
+      });
+    programmes.get(key).members.push(handle);
+  }
+
+  // Rotate the starting point for equivalent peers. The order stays stable
+  // across visits and is independent of grades, thumbnail availability and
+  // the order in which the schools were imported.
+  function startAt(key, length) {
+    let value = 2166136261;
+    for (const char of key) value = Math.imul(value ^ char.codePointAt(0), 16777619);
+    return (value >>> 0) % length;
+  }
+
+  return function discover(artist) {
+    const a = byId.get(artist?.handle);
+    if (!a) return [];
+    const result = [];
+    const seen = new Set([names.get(a.handle)]);
+    const years = new Set([a.year]);
+    const schools = new Set([a.school]);
+
+    function choose({ members, context }) {
+      const peers = members.filter((k) => !seen.has(names.get(k))).map((k) => byId.get(k));
+      if (!peers.length) return;
+      // Look beyond the starting school if the first three share it. Rotate
+      // within the eligible set, avoiding bias towards the first record in
+      // a school or year when handles sort in contiguous blocks.
+      const otherSchool = result.length === 3 && schools.size === 1
+        ? peers.filter((p) => p.school && !schools.has(p.school))
+        : [];
+      const otherYears = peers.filter((p) => p.year && !years.has(p.year));
+      const pool = otherSchool.length ? otherSchool : otherYears.length ? otherYears : peers;
+      return pool[startAt(a.handle + "/" + result.length + "/" + context.reason, pool.length)];
+    }
+
+    // One per distinct record or discipline before drawing a second from it.
+    function fill(groups) {
+      let before;
+      do {
+        before = result.length;
+        for (const group of groups) {
+          if (result.length === 4) return;
+          const peer = choose(group);
+          if (!peer) continue;
+          const handle = peer.handle;
+          seen.add(names.get(handle));
+          years.add(peer.year);
+          schools.add(peer.school);
+          result.push({ handle, imageIndex: covers.get(handle) ?? 0, ...group.context });
+        }
+      } while (before !== result.length);
+    }
+
+    fill(evidence.get(a.handle) || []);
+    const tags = [...new Set(a.disciplines)].filter(Boolean);
+    fill(tags.map((tag) => practices.get(tag)).sort((x, y) => x.members.length - y.members.length));
+    const course = programmes.get(programme(a));
+    if (!result.length && course) fill([course]);
+    return result;
+  };
+}
+
+function relatedMarkup(a, candidates, { byId, h, artistLink, image, icon, local }) {
+  const entries = candidates.filter((c) => c.handle !== a.handle && byId.has(c.handle));
+  if (!entries.length) return "";
+  const first = entries[0];
+  const common = entries.every(
+    (c) => c.kind === first.kind && c.index === first.index && c.reason === first.reason,
+  );
+  function context(c) {
+    const reason = h(c.reason);
+    if (c.kind === "programme") return `<span class="discovery-cohort">${reason}</span>`;
+    const action = c.kind === "discipline"
+      ? `data-do="discipline" data-tag="${h(c.tag)}"`
+      : `data-do="${h(c.kind)}" data-n="${h(c.index)}"`;
+    return `<button ${action}><span>${reason}</span>${icon("right")}</button>`;
+  }
+  function entry(c) {
+    const peer = byId.get(c.handle);
+    const n = peer.gallery?.[c.imageIndex] ? c.imageIndex : 0;
+    const work = peer.gallery?.[n];
+    const preview = work && (local(work) || /^https?:\/\//i.test(work.image))
+      ? image(peer, n, 'loading="lazy" decoding="async" referrerpolicy="no-referrer"')
+      : "";
+    const url = artistLink(peer) + (preview ? "/" + n : "");
+    return `<li><span class="tile-art" aria-hidden="true">${preview}</span>
+      <div><h3><a href="${h(url)}">${h(peer.name)}</a></h3>
+      <small>${h([peer.school, peer.year].filter(Boolean).join(" · "))}</small>
+      ${common ? "" : context(c)}</div></li>`;
+  }
+  return `<section class="discovery" aria-labelledby="discovery-title">
+    <div class="discovery-head"><h2 id="discovery-title">Explore further</h2>${common ? context(first) : ""}</div>
+    <ul role="list">${entries.map(entry).join("")}</ul></section>`;
+}
+
+return Object.freeze({ createDiscovery, relatedMarkup });
+})();
+    const RoomRuntime = (() => {
+const { createDiscovery, relatedMarkup } = RoomDiscovery;
+// Both renderers mount the same archive. Isolate its styles and events from
+// the research desk and return a cleanup function for React remounts.
+function mountViewingRoom(hostNode, catalogue, styles) {
+  const { artists, shows, places, people, featured, wall } = catalogue;
+  const restoration = history.scrollRestoration;
+  const abort = new AbortController(),
+    { signal } = abort;
+  const surface = document.createElement("div");
+  const root = surface.attachShadow({ mode: "open" });
+  const $ = (s) => root.querySelector(s),
+    $$ = (s) => [...root.querySelectorAll(s)];
+  const sheet = document.createElement("style");
+  sheet.textContent = styles;
+  root.innerHTML = `<a href="#main" class="skip">Skip to content</a>
+<header><div class="shell head">
+<a class="brand" href="#room" aria-label="Gallery 44, viewing room"></a>
+<nav aria-label="Main" id="nav"></nav><div id="utilities"></div>
+</div></header>
+<main id="main" tabindex="-1" class="shell"></main>
+<footer class="shell"><span>Gallery 44</span><a href="#artists">Artist index</a><a href="?workspace=briefing">Research desk</a><button data-do="top">Back to top ↑</button></footer>
+<dialog id="popup" aria-labelledby="dt"></dialog>
+<div id="message" role="status"></div>
+`;
+  root.prepend(sheet);
+  // The masthead already contains both resolutions, including in offline builds.
+  $(".brand").style.backgroundImage = getComputedStyle(document.body, "::before").backgroundImage;
+  hostNode.replaceChildren(surface);
+  for (const a of artists) a.disciplines ??= [];
+  const discover = createDiscovery(catalogue);
+  const byId = new Map(artists.map((a) => [a.handle, a])),
+    cover = new Map(wall);
+  const main = $("#main"),
+    pop = $("#popup"),
+    storeKey = "g44.viewing-room.shortlist.1";
+  const h = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    );
+  const normalize = (x) =>
+    String(x ?? "")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const matches = (x, q) =>
+    normalize(q)
+      .split(" ")
+      .every((w) => x.includes(w));
+  const cmp = (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || b.year - a.year;
+  const unique = (a) =>
+    [...new Set(a.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "en"));
+  const fmt = (n) => n.toLocaleString("en-GB"),
+    num = (n) => ("0" + n).slice(-2),
+    loop = (n, t) => (n + t) % t;
+  const date = (x) =>
+    x && /^\d{4}-\d\d-\d\d/.test(x)
+      ? new Date(x.slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      : x || "";
+  const range = (s) =>
+    [date(s.start), s.end !== s.start && date(s.end)].filter(Boolean).join(" – ") || "Date unlisted";
+  const typ = {
+    "explicit-representation": "Representation",
+    "gallery-relationship": "Gallery relationship",
+    "exhibition-organiser": "Exhibition organiser",
+    "public-collection": "Public collection",
+  };
+  const tags = (a) => a.disciplines.join(", ") || "Discipline unlisted",
+    school = (a) => [a.school, a.year].filter(Boolean).join(" · ");
+  const names = (p) =>
+    p.artistHandles
+      .map((k) => byId.get(k)?.name)
+      .filter(Boolean)
+      .join(", ");
+  const local = (i) =>
+    !!i && /^(?:data:image\/|\/(?:artists|gallery)\/|\.\/assets\/art-)/i.test(i.image);
+  const good = (u) => typeof u === "string" && /^https?:\/\/[^/\s]+/i.test(u);
+  function host(u) {
+    try {
+      return new URL(u).hostname.replace(/^www\./, "");
+    } catch {
+      return "Source";
+    }
+  }
+  const sections = {
+    room: "Viewing room",
+    artists: "Artists",
+    shows: "Exhibitions",
+    directory: "Directory",
+  };
+  const paths = {
+    menu: "M2 5h20M2 12h20M2 19h20",
+    bookmark: "M5.5 3.5h13V21L12 16.4 5.5 21Z",
+    search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5",
+    right: "M3 12h18m-7-7 7 7-7 7",
+    left: "M21 12H3m7 7-7-7 7-7",
+    out: "M5 19 19 5M6 5h13v13",
+    more: "m6 9 6 6 6-6",
+    close: "M5 5l14 14M19 5 5 19",
+    expand: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6",
+    plus: "M12 4v16M4 12h16",
+    check: "m4 12 5 5L20 6",
+    up: "M12 21V3M5 10l7-7 7 7",
+  };
+  function icon(k, fill = false) {
+    return `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.55" fill="${fill ? "currentColor" : "none"}"><path d="${paths[k]}"/></svg>`;
+  }
+  const external = (u, label) =>
+    good(u)
+      ? `<a class="out" target="_blank" rel="noopener noreferrer" href="${h(u)}">${h(label)} ${icon("out")}</a>`
+      : "";
+  const player = (k, n) =>
+    `<div class="arrows"><button data-do="${k}" data-n="-1" aria-label="Previous ${n}">${icon("left")}</button><button data-do="${k}" data-n="1" aria-label="Next ${n}">${icon("right")}</button></div>`;
+  const artistLink = (a) => "#artist/" + a.handle;
+  const deskRecord = (a) => "?workspace=artists&artist=" + encodeURIComponent(a.handle);
+  const empty = (message, action = "") => `<div class="blank"><h3>${h(message)}</h3>${action}</div>`;
+  const showList = shows
+    .map((x, i) => ({
+      ...x,
+      i,
+      query: normalize([x.title, x.venue, x.organiser, x.place, names(x), x.start].join(" ")),
+    }))
+    .sort((a, b) => (b.start || "").localeCompare(a.start || ""));
+  const entities = [
+    ...places.map((x, i) => ({
+      ...x,
+      i,
+      group: "place",
+      label: typ[x.type],
+      query: normalize([x.name, typ[x.type], x.place, names(x)].join(" ")),
+    })),
+    ...people.map((x, i) => ({
+      ...x,
+      i,
+      group: "person",
+      label: x.type,
+      query: normalize([x.name, x.type, x.role, x.organisation, ...(x.specialties || [])].join(" ")),
+    })),
+  ].sort(cmp);
+  const ordered = [...artists].sort(cmp);
+  const listed = () =>
+    sortBy === "Recent years"
+      ? [...ordered].sort((a, b) => b.year - a.year)
+      : sortBy === "School"
+        ? [...ordered].sort((a, b) => a.school.localeCompare(b.school))
+        : ordered;
+  for (const a of artists)
+    a.query = normalize([a.name, a.school, a.year, a.course, tags(a), a.handle].join(" "));
+  let saved = new Map(),
+    durable = true;
+  try {
+    for (let [k, v] of JSON.parse(localStorage.getItem(storeKey) || "[]"))
+      if (byId.has(k) && Number.isSafeInteger(v) && v >= 0) saved.set(k, byId.get(k).gallery[v] ? v : 0);
+  } catch {
+    durable = false;
+  }
+  let chosen = [...saved.keys()].slice(0, 3);
+  window.addEventListener(
+    "storage",
+    (event) => {
+      if (event.key !== storeKey && event.key !== null) return;
+      try {
+        const next = new Map(JSON.parse(event.newValue || "[]"));
+        saved = new Map(
+          [...next].filter(
+            ([k, n]) =>
+              byId.has(k) && Number.isSafeInteger(n) && n >= 0 && (n === 0 || byId.get(k).gallery[n]),
+          ),
+        );
+        chosen = [...saved.keys()].slice(0, 3);
+        if (!pop.open) route(scrollY);
+      } catch {
+        /* Ignore invalid data from other tabs. */
+      }
+    },
+    { signal },
+  );
+  // Linked artwork remains at its source. Only an explicit choice to show
+  // pictures requests third-party images, and that choice resets on reload.
+  const linked = new Set();
+  let imageView = false,
+    sortBy = "Name",
+    visibleOrder = [];
+  let feature = 0,
+    page = "",
+    id = "",
+    current = 0,
+    enlarged = null,
+    timer,
+    showGrades = false;
+  let settings = {
+    room: { limit: 16 },
+    artists: { limit: 60 },
+    shows: { limit: 35 },
+    directory: { limit: 45 },
+  };
+  const limits = { room: 16, artists: 60, shows: 35, directory: 45 };
+  // Keep search text and filters in memory rather than browser history.
+  const pages = new Map();
+  function remember() {
+    pages.set(history.state?.key, {
+      settings: structuredClone(settings),
+      schoolWall,
+      feature,
+      sortBy,
+      imageView,
+      y: scrollY,
+    });
+    if (pages.size > 80) pages.delete(pages.keys().next().value);
+  }
+  function notify(msg) {
+    clearTimeout(timer);
+    $("#message").textContent = msg;
+    $("#message").classList.add("show");
+    timer = setTimeout(() => $("#message").classList.remove("show"), 2200);
+  }
+  function saveButton(a, n = cover.get(a.handle) || 0, full = false) {
+    let on = saved.has(a.handle);
+    return `<button data-do="save" data-id="${a.handle}" data-n="${n}" class="save ${full ? "full" : ""}" aria-pressed="${on}" aria-label="${on ? "Remove " + h(a.name) + " from" : "Save " + h(a.name) + " to"} shortlist">${icon("bookmark", on)}${full ? (on ? "Saved" : "Save") : ""}</button>`;
+  }
+  function header() {
+    $("#nav").innerHTML = Object.entries(sections)
+      .map(
+        ([k, t]) =>
+          `<a href="#${k}" ${page === k || (page === "artist" && k === "artists") ? 'aria-current="page"' : ""}>${t}</a>`,
+      )
+      .join("");
+    $("#utilities").innerHTML =
+      `<button data-do="find" aria-label="Search archive">${icon("search")}<span>Search</span></button><a class="short" href="#shortlist" aria-label="Shortlist, ${saved.size} saved" ${page === "shortlist" ? 'aria-current="page"' : ""}>${icon("bookmark", saved.size > 0)}<span>Shortlist</span>${saved.size ? `<b>${saved.size}</b>` : ""}</a><button class="desk" data-do="desk" aria-label="Research desk" title="Research desk">${icon("menu")}</button>`;
+  }
+  // Native lazy loading can eagerly fetch the entire wall on fast networks.
+  // Restrict the hosted grid to images at or near the viewport. Offline files
+  // already have their artwork locally and never need this extra step.
+  const nearby =
+    catalogue.details && typeof IntersectionObserver === "function"
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const { isIntersecting, target } of entries) {
+              if (!isIntersecting || !target.isConnected || !target.dataset.near) continue;
+              nearby.unobserve(target);
+              target.src = target.dataset.near;
+              delete target.dataset.near;
+            }
+          },
+          { rootMargin: "180px 0px" },
+        )
+      : null;
+  function image(a, n, attr = "", grid = false) {
+    const i = a.gallery[n];
+    const url = attr.includes('loading="lazy"') && i.preview ? i.preview : i.image;
+    return `<img ${attr} ${grid && nearby ? "data-near" : "src"}="${h(url)}" alt="${h(i.alt || a.name + " · Image " + (n + 1))}">`;
+  }
+  function large(a, n) {
+    return `<button data-do="zoom" data-id="${a.handle}" data-n="${n}" class="photo" aria-label="Enlarge image of ${h(a.name)}’s practice">${image(a, n)}<span class="expand">${icon("expand")}</span></button>`;
+  }
+  function hero() {
+    const [k, n] = featured[feature],
+      a = byId.get(k);
+    return `<div id="feature" class="feature">${large(a, n)}<div class="essay">
+ <div class="intro" aria-live="polite" aria-atomic="true">
+ <div class="kicker">${h(a.school)} <i></i> ${a.year}</div>
+ <h1>${h(a.name)}</h1>
+ <p>${h(a.bio)}</p>
+ <div class="actions"><a class="primary" href="${artistLink(a)}/${n}">View artist ${icon("right")}</a>${saveButton(a, n, true)}</div>
+ </div>
+ <div class="control"><div class="counter">${num(feature + 1)} <span><i style="width:${(100 * (feature + 1)) / featured.length}%"></i></span> ${num(featured.length)}</div>${player("step", "featured artist")}</div>
+ </div></div>`;
+  }
+  function choose(key, label, items) {
+    return `<label class="select"><select aria-label="${h(label)}" data-filter="${key}"><option value="">${h(label)}</option>${items.map((v) => `<option ${String(v) === settings[page][key] ? "selected" : ""}>${h(v)}</option>`).join("")}</select>${icon("more")}</label>`;
+  }
+  function field(placeholder) {
+    return `<label class="field">${icon("search")}<input type="search" autocomplete="off" placeholder="${h(placeholder)}" aria-label="${h(placeholder)}" value="${h(settings[page].q || "")}" data-filter="q"></label>`;
+  }
+  function filters(list) {
+    return (
+      choose("discipline", "All disciplines", unique(list.flatMap((a) => a.disciplines))) +
+      choose("year", "All years", unique(list.map((a) => a.year)).reverse())
+    );
+  }
+  const gradeSwitch = () =>
+    `<label class="grade-switch"><input type="checkbox" id="grading" ${showGrades ? "checked" : ""}> Show ratings</label>`;
+  function pageHead(title, subtitle) {
+    return `<div class="pagehead"><h1>${h(title)}</h1><p>${h(subtitle)}</p></div>`;
+  }
+  const academy = byId.get(wall[0][0]).school;
+  const schools = [academy, ...unique(artists.map((a) => a.school)).filter((name) => name !== academy)];
+  // Show different graduation years together. This also keeps an outage at
+  // one year's image host from blanking the whole first page of that school.
+  function alternate(groups) {
+    const output = [];
+    const length = Math.max(...groups.map((items) => items.length));
+    for (let i = 0; i < length; i++) {
+      for (const items of groups) if (items[i]) output.push(items[i]);
+    }
+    return output;
+  }
+  const displays = new Map([[academy, wall]]);
+  for (const name of schools.slice(1)) {
+    const rows = ordered.filter((a) => a.school === name && a.gallery.length);
+    const years = unique(rows.map((a) => a.year));
+    displays.set(
+      name,
+      alternate(years.map((year) => rows.filter((a) => a.year === year).map((a) => [a.handle, 0]))),
+    );
+  }
+  displays.set("", alternate([...displays.values()]));
+  let schoolWall = academy;
+  function wallHeading() {
+    const entries = displays.get(schoolWall).map(([k]) => byId.get(k));
+    const years = entries.map((a) => Number(a.year));
+    const title = (name) => (name === academy ? "RA Schools" : name || "All schools");
+    const menu = `<label class="school-menu">${h(title(schoolWall))}${icon("more")}<select aria-label="Browse work by school" id="school-wall">${["", ...schools].map((s) => `<option value="${h(s)}" ${s === schoolWall ? "selected" : ""}>${h(s || "All schools")}</option>`).join("")}</select></label>`;
+    const count = schoolWall === academy ? "artists" : "records";
+    return `<div class="wall-head"><div><h2>${menu}</h2><span>${fmt(entries.length)} ${count} &nbsp; / &nbsp; ${Math.min(...years)}–${String(Math.max(...years)).slice(2)}</span></div><div class="filters">${filters(entries)}</div></div>`;
+  }
+  function homepage() {
+    return (
+      hero() +
+      `<section class="wall" id="selection">${wallHeading()}<div id="results"></div><a class="endlink" href="#artists">Explore all ${fmt(artists.length)} artist records ${icon("right")}</a></section>`
+    );
+  }
+  function card([k, n]) {
+    const a = byId.get(k);
+    return `<article><a href="${artistLink(a)}/${n}" class="tile">${image(a, n, 'loading="lazy" decoding="async"', true)}<h3>${h(a.name)}</h3><p>${h(tags(a))} <span class="keep">· ${a.year}</span></p></a>${saveButton(a, n)}</article>`;
+  }
+  function artistMode() {
+    return `<div class="modes"><div class="display" role="group" aria-label="Display artists">
+ <button data-do="list" aria-pressed="${!imageView}">List</button>
+ <button data-do="images" title="Load images from the linked catalogues" aria-pressed="${imageView}">Images</button></div>
+ ${imageView ? `<label class="grade-switch storage-filter"><input type="checkbox" id="stored" ${settings.artists.stored ? "checked" : ""}>Stored images only</label>` : ""}
+ <label class="select">Sort by <select aria-label="Sort artists" data-sort>${["Name", "Recent years", "School"].map((s) => `<option ${s === sortBy ? "selected" : ""}>${s}</option>`).join("")}</select>${icon("more")}</label></div>`;
+  }
+  function illustrated(a) {
+    const k = a.handle,
+      n = saved.get(k) ?? cover.get(k) ?? 0,
+      i = a.gallery[n];
+    const fallback = `<span class="paper"><strong>${h(a.course || tags(a))}</strong><span>${i ? "Linked image" : a.videoPage ? "Video at Goldsmiths" : "School record"}</span></span>`;
+    return `<article><a href="${artistLink(a)}/${n}" class="tile"><div class="tile-art">${fallback}${i ? image(a, n, 'loading="lazy" decoding="async" referrerpolicy="no-referrer"', true) : ""}</div><h3>${h(a.name)}</h3>
+ <p>${h(school(a))}${showGrades ? " · " + grade(a) : ""}</p></a>${saveButton(a, n)}</article>`;
+  }
+  function listing() {
+    if (page === "artists")
+      return (
+        pageHead("Artists", fmt(artists.length) + " records across four schools, 2021–26") +
+        `<div class="bar">${field("Search artists or programmes")}<div class="filters">${choose("school", "All schools", unique(artists.map((a) => a.school)))}${filters(artists)}${gradeSwitch()}</div></div>${artistMode()}<div id="results"></div>`
+      );
+    if (page === "shows")
+      return (
+        pageHead("Exhibitions", fmt(shows.length) + " exhibition records · Ordered by opening date") +
+        `<div class="bar">${field("Search shows, venues, cities or artists")}<div class="filters">${choose("yr", "Opening year", unique(shows.map((s) => s.start?.slice(0, 4))).reverse())}</div></div><div id="results"></div>`
+      );
+    return (
+      pageHead(
+        "Directory",
+        fmt(places.length) +
+          " organisation records · " +
+          fmt(people.length) +
+          " curators and art advisers",
+      ) +
+      `<div class="bar">${field("Search names, places or interests")}<div class="filters">${choose("kind", "All roles", unique(entities.map((x) => x.label)))}</div></div><div id="results"></div>`
+    );
+  }
+  function grade(a) {
+    return h(a.rating?.grade || "Unrated");
+  }
+  function row(a) {
+    return `<div class="row"><a href="${artistLink(a)}" class="artistrow ${showGrades ? "rated" : ""}"><h3>${h(a.name)}</h3><span>${h(tags(a))}</span><span class="row-school">${h(a.school)} · ${a.year}</span>${showGrades ? `<strong>${grade(a)}</strong>` : ""}</a>${saveButton(a)}</div>`;
+  }
+  function showRow(s) {
+    return `<button class="listitem" data-do="show" data-n="${s.i}"><span>${h(range(s))}</span><h3>${h(s.title)}</h3><span>${h(s.venue || s.organiser)}<small>${h(s.place)}</small></span>${icon("right")}</button>`;
+  }
+  function dirRow(x) {
+    return `<button class="listitem" data-do="${x.group}" data-n="${x.i}"><span>${h(x.label)}</span><h3>${h(x.name)}</h3><span>${h(x.group === "place" ? x.place || names(x) : [x.role, x.organisation].filter(Boolean).join(" · "))}</span>${icon("right")}</button>`;
+  }
+  function results() {
+    let s = settings[page],
+      q = s.q || "",
+      limit = s.limit,
+      group,
+      renderer;
+    const valid = (a) =>
+      (!s.school || a.school === s.school) &&
+      (!s.year || String(a.year) === s.year) &&
+      (!s.discipline || a.disciplines.includes(s.discipline)) &&
+      matches(a.query, q);
+    if (page === "room") {
+      group = displays.get(schoolWall).filter(([k]) => valid(byId.get(k)));
+      renderer = schoolWall === academy ? card : ([key]) => illustrated(byId.get(key));
+      visibleOrder = group.map(([key]) => key);
+    }
+    if (page === "artists") {
+      group = listed().filter((a) => valid(a) && (!s.stored || cover.has(a.handle)));
+      renderer = imageView ? illustrated : row;
+      visibleOrder = group.map((a) => a.handle);
+    }
+    if (page === "shows") {
+      group = showList.filter((x) => matches(x.query, q) && (!s.yr || x.start?.startsWith(s.yr)));
+      renderer = showRow;
+    }
+    if (page === "directory") {
+      group = entities.filter((x) => matches(x.query, q) && (!s.kind || x.label === s.kind));
+      renderer = dirRow;
+    }
+    const filtered = Object.keys(s).some((k) => k !== "limit" && s[k]),
+      n = group.length,
+      more = n - limit,
+      clear = `<button data-do="clear" class="under">Clear filters</button>`;
+    $("#results").innerHTML =
+      `${filtered ? `<div class="summary"><span role="status">${fmt(n)} ${n === 1 ? "result" : "results"}</span>${clear}</div>` : ""}
+ ${n ? `<div class="${page === "room" || (page === "artists" && imageView) ? "grid" : "list"}">${group.slice(0, limit).map(renderer).join("")}</div>` : empty("No matches for these filters.")}
+ ${more > 0 ? `<div class="load"><button data-do="more" class="outline">Show ${Math.min(limits[page], more)} more ${icon("plus")}</button><span>${fmt(limit)} of ${fmt(n)}</span></div>` : ""}`;
+    if (nearby) {
+      nearby.disconnect();
+      for (const preview of $$("#results [data-near]")) nearby.observe(preview);
+    }
+  }
+
+  root.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (img.tagName !== "IMG") return;
+      if (img.closest(".tile-art")) {
+        // Fall through to another source image only in list previews. An
+        // explicit image number in a profile or shortlist is never substituted.
+        const tile = img.closest("article,li");
+        const link = tile?.querySelector('a[href^="#artist/"]');
+        const artist = link && byId.get(link.getAttribute("href").split("/")[1]);
+        const failed = Number(img.dataset.failures || 0);
+        const candidates = artist?.gallery.filter((item) => good(item.image)) || [];
+        if (failed < Math.min(2, candidates.length - 1)) {
+          const i =
+            (candidates.findIndex((p) => p.image === img.getAttribute("src")) + 1) % candidates.length;
+          const n = artist.gallery.indexOf(candidates[i]);
+          img.dataset.failures = String(failed + 1);
+          img.alt = candidates[i].alt || artist.name + " · Image " + (n + 1);
+          img.src = candidates[i].image;
+          link.href = artistLink(artist) + "/" + n;
+          const save = tile.querySelector("[data-do=save]");
+          if (save) save.dataset.n = String(n);
+          return;
+        }
+        const note = tile?.querySelector(".paper span");
+        if (note) note.textContent = "View record →";
+        img.remove();
+        return;
+      }
+      const node = img.closest("button.photo");
+      if (node) {
+        const a = byId.get(node.dataset.id),
+          n = Number(node.dataset.n);
+        linked.delete(a.gallery[n]?.image);
+        node.outerHTML = remote(a, n, !!node.closest(".cmp-img"), true);
+      } else if (img.closest(".lightart")) {
+        img.closest(".lightart").innerHTML = "<p>Image unavailable. Try the source below.</p>";
+      }
+    },
+    true,
+  );
+  const counts = new Map();
+  for (const a of artists) for (const d of a.disciplines) counts.set(d, (counts.get(d) || 0) + 1);
+  function explore(a) {
+    const ds = a.disciplines.filter((d) => counts.get(d) > 1);
+    if (!ds.length) return "";
+    return `<section class="across"><h3>Explore by discipline</h3>${ds.map((d) => `<button data-do="discipline" data-tag="${h(d)}">${h(d)}<small>${fmt(counts.get(d))} records</small>${icon("right")}</button>`).join("")}</section>`;
+  }
+  function facts(a) {
+    return `<dl>${[
+      ["School", a.school],
+      ["Programme", a.course],
+      ["Year", a.year],
+      ["Disciplines", tags(a)],
+    ]
+      .filter((r) => r[1])
+      .map(([l, v]) => `<div><dt>${l}</dt><dd>${h(v)}</dd></div>`)
+      .join("")}</dl>`;
+  }
+  function fold(title, content, count) {
+    return `<details><summary>${h(title)}${count ? ` <em>${count}</em>` : ""}${icon("plus")}</summary><div class="fold">${content}</div></details>`;
+  }
+  function context(a) {
+    const list = showList.filter((s) => s.artistHandles.includes(a.handle)),
+      links = entities.filter((p) => p.artistHandles?.includes(a.handle));
+    return (
+      list
+        .map(
+          (s) =>
+            `<button data-do="show" data-n="${s.i}"><small>Exhibition · ${h(range(s))}</small>${h(s.title)} ${icon("right")}</button>`,
+        )
+        .join("") +
+      links
+        .map(
+          (x) =>
+            `<button data-do="place" data-n="${x.i}"><small>${h(x.label)}</small>${h(x.name)} ${icon("right")}</button>`,
+        )
+        .join("")
+    );
+  }
+  function ratingText(a) {
+    return `<p>Gallery 44 editorial rating &nbsp; <b>${grade(a)}</b>${a.rating?.asOf ? " · " + h(date(a.rating.asOf)) : ""}</p>${a.rating?.basis ? `<p>${h(a.rating.basis)}</p>` : ""}`;
+  }
+  function dossier(a) {
+    const sources = [...new Set([a.source, ...a.sources.map((x) => x.url)].filter(good))];
+    const events = a.events
+      .slice()
+      .sort((x, y) => String(y.year || "").localeCompare(String(x.year || "")));
+    return `<div class="info"><div class="kicker">${h(a.school)} <i></i> ${a.year}</div>
+ <h1>${h(a.name)}</h1>
+ ${a.bio ? `<p>${h(a.bio)}</p>` : ""}
+ <div class="actions">${saveButton(a, current, true)}${a.website && a.website !== a.source ? external(a.website, "Website") : ""}${a.gallery.length && a.gallery[current]?.source !== a.source ? external(a.source, "Source") : ""}</div>
+ ${facts(a)}
+ <div class="linked">${context(a)}</div>
+ ${events.length ? fold("Career history", events.map((ev) => `<div class="entry"><small>${h([ev.year, ev.type?.replaceAll("_", " ")].filter(Boolean).join(" · "))}</small>${external(ev.source, ev.title) || h(ev.title)}<span>${h([ev.organisation, ev.location].filter(Boolean).join(" · "))}</span></div>`).join(""), events.length) : ""}
+ ${fold("Editorial rating", ratingText(a))}
+ ${fold(
+   "Sources",
+   sources
+     .map((u) => {
+       let part = "";
+       try {
+         part = decodeURIComponent(new URL(u).pathname.split("/").filter(Boolean).pop() || "").replace(
+           /[-_]+/g,
+           " ",
+         );
+       } catch {
+         /* host alone remains a valid label */
+       }
+       return external(
+         u,
+         host(u) + (part && sources.filter((t) => host(t) === host(u)).length > 1 ? " · " + part : ""),
+       );
+     })
+     .join(""),
+   sources.length,
+ )}
+ <div class="live"><a href="${deskRecord(a)}" class="out">Full research file ${icon("right")}</a></div>${explore(a)}</div>`;
+  }
+  function remote(a, n, small = false, failed = false) {
+    const i = a.gallery[n];
+    if (!failed && i && (page === "artist" || imageView || linked.has(i.image))) return large(a, n);
+    const year = `<span class="kicker">${i ? "Linked image" : a.videoPage ? "Video at Goldsmiths" : "School record"}</span>`;
+    const course = `<h3>${h(a.course || tags(a))}</h3>`;
+    if (!i)
+      return `<div class="remote">${small ? "" : year + course}${external(a.source, a.videoPage ? "View video on Goldsmiths" : "View school record")}</div>`;
+    return `<div class="remote" data-remote>${small ? "" : year + course}
+ ${failed ? '<p class="error">Image unavailable.</p>' : !small ? `<p>${a.gallery.length} linked ${a.gallery.length === 1 ? "image" : "images"} · ${h(host(i.image))}</p>` : ""}
+ <button class="outline" data-do="fetch" data-id="${a.handle}" data-n="${n}">${failed ? "Retry image" : "Load image"} ${icon("right")}</button>
+ ${failed && good(a.source) ? external(a.source, "View school record") : external(i.image, "Open original")}</div>`;
+  }
+  function pin(a, n) {
+    return saved.has(a.handle) && saved.get(a.handle) !== n
+      ? `<button class="under" data-do="pin">Use this image in shortlist</button>`
+      : "";
+  }
+  function media(a, n) {
+    const pics = a.gallery,
+      i = pics[n];
+    return `<div class="artframe">${local(i) ? large(a, n) : remote(a, n)}</div>
+ ${pics.length ? `<div class="caption"><div>${pics.length > 1 ? `${num(n + 1)} &nbsp; / &nbsp; ${num(pics.length)} &nbsp; ` : ""}${external(i.source || a.source, local(i) ? "Image source" : "Original gallery")}</div>${pics.length > 1 ? player("photo", "image") : ""}</div>` : ""}
+ <div class="pin-slot">${pin(a, n)}</div>
+ ${local(i) ? `<div class="strip">${pics.map((p, t) => `<button data-do="pick" data-n="${t}" aria-label="Image ${t + 1}" aria-pressed="${t === n}">${image(a, t, 'loading="lazy"')}</button>`).join("")}</div>` : ""}`;
+  }
+  function continueLooking(a) {
+    const rank = visibleOrder.indexOf(a.handle);
+    if (
+      rank < 0 ||
+      visibleOrder.length < 2 ||
+      !["Artists", "Viewing room"].includes(history.state?.previous)
+    )
+      return "";
+    return `<div class="neighbours">${[-1, 1]
+      .map((d) => {
+        const next = byId.get(visibleOrder[loop(rank + d, visibleOrder.length)]);
+        return `<a data-neighbour href="${artistLink(next)}">${icon(d < 0 ? "left" : "right")}<div><small>${d < 0 ? "Previous artist" : "Next artist"}</small><h3>${h(next.name)}</h3></div></a>`;
+      })
+      .join("")}</div>`;
+  }
+  function profile(a) {
+    const prior = history.state?.previous;
+    return `<div class="backbar"><button data-do="back">${icon("left")} ${h(prior || "Artists")}</button>${saved.has(a.handle) ? `<a href="#shortlist">In shortlist ${icon("right")}</a>` : ""}</div><div class="profile ${cover.has(a.handle) ? "" : "linked-only"}"><div id="media">${media(a, current)}</div>${dossier(a)}</div>${relatedMarkup(a, discover(a), { byId, h, artistLink, image, icon, local })}${continueLooking(a)}`;
+  }
+  function updateMedia(n) {
+    const a = byId.get(id);
+    current = loop(n, a.gallery.length);
+    $("#media").innerHTML = media(a, current);
+    root.querySelector(".info .save").dataset.n = current;
+    history.replaceState({ ...history.state, photo: current }, "", artistLink(a) + "/" + current);
+  }
+  function comparison(a) {
+    const n = saved.get(a.handle),
+      p = a.gallery[n];
+    return `<article class="comp">
+ <div class="cmp-img">${local(p) ? large(a, n) : remote(a, n, true)}</div>
+ <div class="cmp-title"><a href="${artistLink(a)}/${n}"><h3>${h(a.name)} ${icon("right")}</h3></a>${saveButton(a, n)}</div>
+ <div class="compact"><p>${h(school(a))}</p><p>${h(tags(a))}</p>${showGrades ? `<p>Rating &nbsp; <b>${grade(a)}</b></p>` : ""}<a class="out" href="${artistLink(a)}/${n}">View artist ${icon("right")}</a></div>
+ <div class="cmp-more">${facts(a)}${showGrades ? `<div class="rating">${ratingText(a)}</div>` : ""}
+ ${a.bio ? `<p>${h(a.bio)}</p>` : ""}
+ <div class="linked">${context(a)}</div>${external(a.source, "Source")}</div></article>`;
+  }
+  function shortlist() {
+    const list = [...saved.keys()].map((k) => byId.get(k));
+    const explain = durable ? "saved in this browser" : "saved for this session";
+    const top = pageHead(
+      "Shortlist",
+      saved.size ? fmt(saved.size) + " " + explain : "Choose up to three artists to compare.",
+    );
+    if (!saved.size)
+      return (
+        top +
+        empty(
+          "Save an artist to start a comparison.",
+          `<a href="#room" class="primary">Viewing room ${icon("right")}</a>`,
+        )
+      );
+    return (
+      top +
+      `<div class="compare-head"><h2>${chosen.length > 1 ? "Compare artists" : "Saved selection"}</h2>${gradeSwitch()}</div>
+ ${list.length > 3 ? `<div class="compare-pick"><p>Choose up to three artists.</p>${list.map((a) => `<div><label><input type="checkbox" data-compare="${a.handle}" ${chosen.includes(a.handle) ? "checked" : chosen.length >= 3 ? "disabled" : ""}>${h(a.name)} <small>${h(school(a))}</small></label>${saveButton(a)}</div>`).join("")}</div>` : ""}
+ ${chosen.length ? `<div class="compare cols${chosen.length}">${chosen.map((k) => comparison(byId.get(k))).join("")}</div>` : empty("Choose an artist above.")}
+ <a class="endlink" href="#artists">Explore the index ${icon("right")}</a>`
+    );
+  }
+  function persist() {
+    try {
+      localStorage.setItem(storeKey, JSON.stringify([...saved]));
+      durable = true;
+    } catch {
+      durable = false;
+    }
+  }
+  function save(b) {
+    let k = b.dataset.id,
+      on = saved.has(k),
+      n = Number(b.dataset.n);
+    if (on) {
+      saved.delete(k);
+      chosen = chosen.filter((t) => t !== k);
+    } else {
+      saved.set(k, n);
+      if (chosen.length < 3) chosen.push(k);
+    }
+    if (saved.size <= 3) chosen = [...saved.keys()];
+    persist();
+    if (page === "artist") $(".pin-slot").innerHTML = pin(byId.get(k), current);
+    if (page === "shortlist") main.innerHTML = shortlist();
+    else {
+      $$("button.save")
+        .filter((x) => x.dataset.id === k)
+        .forEach((x) => {
+          x.outerHTML = saveButton(byId.get(k), Number(x.dataset.n), x.classList.contains("full"));
+        });
+      if (page === "artist")
+        $(".backbar").outerHTML =
+          `<div class="backbar"><button data-do="back">${icon("left")} ${h(history.state?.previous || "Artists")}</button>${!on ? `<a href="#shortlist">In shortlist ${icon("right")}</a>` : ""}</div>`;
+    }
+    header();
+    notify(on ? "Removed from shortlist" : durable ? "Saved to shortlist" : "Saved for this session");
+  }
+  function openDialog(content, kind = "detail") {
+    document.documentElement.classList.add("viewing-modal");
+    pop.className = kind;
+    pop.innerHTML = `<button data-do="close" class="close" aria-label="Close">${icon("close")}</button>${content}`;
+    if (!pop.open) pop.showModal();
+    else pop.querySelector(".close")?.focus({ preventScroll: true });
+    pop.scrollTop = 0;
+  }
+  function connected(p) {
+    return `<h3>Linked artists</h3><div class="participants">${p.artistHandles
+      .map((k) => {
+        const a = byId.get(k);
+        if (!a) return "";
+        const source = p.sources?.find((s) => s.artistHandles?.includes(k))?.url;
+        return `<div><a href="${artistLink(a)}">${h(a.name)} ${icon("right")}<small>${h(school(a))}</small></a>${source ? external(source, "Source") : ""}</div>`;
+      })
+      .join("")}</div>`;
+  }
+  function detail(kind, n) {
+    const x = { show: shows, person: people, place: places }[kind][n];
+    const label = kind === "show" ? "Exhibition" : typ[x.type] || x.type;
+    const meta =
+      kind === "show"
+        ? [range(x), x.venue || x.organiser, x.place]
+        : kind === "place"
+          ? [x.place, x.detail]
+          : [x.role, x.organisation];
+    openDialog(`<div class="kicker">${h(label)}</div><h2 id="dt">${h(x.title || x.name)}</h2>
+ <div class="meta">${meta
+   .filter(Boolean)
+   .map((v) => `<p>${h(v)}</p>`)
+   .join("")}</div>
+ ${x.specialties?.length ? `<p>${h(x.specialties.join(" · "))}</p>` : ""}
+ <div class="actions">${x.sources?.length ? "" : external(x.url, "View source")}${x.checkedAt ? `<small>Checked ${h(date(x.checkedAt))}</small>` : ""}</div>
+ ${x.artistHandles ? connected(x) : ""}`);
+  }
+  function zoom(k, n) {
+    const a = byId.get(k);
+    n = loop(n, a.gallery.length);
+    enlarged = [k, n];
+    openDialog(
+      `<div class="lightart">${image(a, n)}</div><div class="lightbar"><div><h3 id="dt">${h(a.name)}</h3><span>${num(n + 1)} / ${num(a.gallery.length)} &nbsp; ${external(a.gallery[n].source, "Image source")}</span></div>${a.gallery.length > 1 ? player("light", "image") : ""}</div>`,
+      "light",
+    );
+    if (page === "artist" && id === k) updateMedia(n);
+  }
+  function desk() {
+    const routes = [
+      ["briefing", "Briefing"],
+      ["artists", "Artist files"],
+      ["applications", "Applications"],
+      ["collectors", "Collectors"],
+      ["curators", "Curators"],
+      ["art-advisors", "Art advisors"],
+      ["relationships", "Relationships"],
+      ["galleries", "Galleries"],
+      ["exhibitions", "Exhibitions"],
+    ];
+    openDialog(
+      `<h2 id="dt">Research desk</h2><div class="quick desk-items">${routes.map(([route, label]) => `<a href="?workspace=${route}">${label} ${icon("right")}</a>`).join("")}</div>`,
+      "find",
+    );
+  }
+  function find() {
+    openDialog(
+      `<h2 id="dt">Search the archive</h2><label class="field">${icon("search")}<input id="search" aria-label="Search the archive" placeholder="Artist, exhibition, gallery or curator" autocomplete="off" type="search"></label><div id="hits"></div>`,
+      "find",
+    );
+    $("#search").focus();
+    hits("");
+  }
+  function hits(q) {
+    if (!normalize(q)) {
+      $("#hits").innerHTML = `<div class="quick">${[
+        ["artists", "Artists", fmt(artists.length)],
+        ["shows", "Exhibitions", shows.length],
+        ["directory", "Directory", entities.length],
+      ]
+        .map(([k, t, n]) => `<a href="#${k}">${t}<small>${n} records ${icon("right")}</small></a>`)
+        .join("")}</div>`;
+      return;
+    }
+    const draw = (k, label, items) => {
+      const filtered = items
+        .filter((x) => matches(x.query, q))
+        .sort(
+          (a, b) =>
+            Number(normalize(b.name || b.title).startsWith(normalize(q))) -
+            Number(normalize(a.name || a.title).startsWith(normalize(q))),
+        );
+      if (!filtered.length) return "";
+      return `<div class="hitgroup"><button data-do="all" data-group="${k}">${label} · ${fmt(filtered.length)} ${icon("right")}</button>${filtered
+        .slice(0, 5)
+        .map((x) => {
+          const text = `${h(x.name || x.title)}<small>${h(x.school ? school(x) : x.label || x.venue || x.organiser)}</small>`;
+          return x.handle
+            ? `<a href="${artistLink(x)}">${text}</a>`
+            : `<button data-do="${x.group || "show"}" data-n="${x.i}">${text}</button>`;
+        })
+        .join("")}</div>`;
+    };
+    $("#hits").innerHTML =
+      draw("artists", "Artists", ordered) +
+        draw("shows", "Exhibitions", showList) +
+        draw("directory", "Directory", entities) || empty("No matching records.");
+  }
+
+  function step(d) {
+    feature = loop(feature + d, featured.length);
+    $("#feature").outerHTML = hero();
+  }
+  function loadRemote(b) {
+    const a = byId.get(b.dataset.id),
+      n = Number(b.dataset.n),
+      p = a.gallery[n],
+      wrap = b.closest("[data-remote]");
+    if (!good(p.image)) return;
+    b.disabled = true;
+    b.textContent = "Loading…";
+    const img = new Image();
+    img.alt = p.alt || a.name;
+    img.referrerPolicy = "no-referrer";
+    let timeout = setTimeout(() => {
+      img.src = "";
+      failed();
+    }, 12000);
+    function failed() {
+      clearTimeout(timeout);
+      b.disabled = false;
+      b.textContent = "Retry image";
+      if (!wrap.querySelector(".error"))
+        wrap.insertAdjacentHTML("afterbegin", '<p class="error">This image couldn’t load.</p>');
+    }
+    img.onload = () => {
+      clearTimeout(timeout);
+      linked.add(p.image);
+      wrap.outerHTML = large(a, n);
+    };
+    img.onerror = failed;
+    img.src = p.image;
+  }
+  // The hosted catalogue keeps full credits and biographies out of the
+  // initial index. One shared request hydrates the records in place. Ignore
+  // a late response after Back or a new navigation.
+  let navigation = 0;
+  async function route(y = 0) {
+    const ticket = ++navigation;
+    nearby?.disconnect();
+    $("#message").classList.remove("show");
+    if (pop.open) pop.close();
+    const [k, v, n] = location.hash.slice(1).split("/");
+    page =
+      Object.hasOwn(sections, k) || k === "shortlist" || (k === "artist" && byId.has(v)) ? k : "room";
+    id = v;
+    const a = byId.get(id);
+    if (
+      catalogue.details &&
+      ((page === "artist" && !a.sources) ||
+        (page === "shortlist" && [...saved.keys()].some((k) => !byId.get(k).sources)))
+    ) {
+      header();
+      main.innerHTML = '<div class="blank" role="status">Opening records…</div>';
+      try {
+        await catalogue.details();
+      } catch {
+        if (ticket === navigation && !signal.aborted)
+          main.innerHTML = empty(
+            "The records couldn’t load.",
+            '<button class="outline" data-do="retry">Try again</button>',
+          );
+        return;
+      }
+      if (ticket !== navigation || signal.aborted) return;
+    }
+    current = /^\d+$/.test(n) && a?.gallery[n] ? Number(n) : (saved.get(id) ?? cover.get(id) ?? 0);
+    document.title = (page === "artist" ? a.name : sections[page] || "Shortlist") + " — Gallery 44";
+    header();
+    main.innerHTML =
+      page === "room"
+        ? homepage()
+        : page === "artist"
+          ? profile(a)
+          : page === "shortlist"
+            ? shortlist()
+            : listing();
+    if (settings[page]) results();
+    main.focus({ preventScroll: true });
+    window.scrollTo(0, y);
+  }
+  let stateID = 0;
+  history.scrollRestoration = "manual";
+  if (!history.state?.key) history.replaceState({ ...history.state, key: "start" }, "", location.href);
+  function go(to) {
+    if (to === "#main") {
+      main.focus();
+      return;
+    }
+    if (pop.open) pop.close();
+    remember();
+    if (location.hash !== to) {
+      const previous = sections[page] || (page === "artist" ? byId.get(id).name : "Shortlist");
+      history.pushState({ key: "" + Date.now() + "-" + ++stateID, previous }, "", to);
+    }
+    route();
+  }
+  window.addEventListener(
+    "popstate",
+    () => {
+      const last = pages.get(history.state?.key);
+      if (last) {
+        feature = last.feature;
+        schoolWall = last.schoolWall;
+        settings = last.settings;
+        sortBy = last.sortBy;
+        imageView = last.imageView;
+      }
+      route(last?.y || 0);
+    },
+    { signal },
+  );
+  pop.addEventListener("close", () => {
+    if (pop.open) return;
+    document.documentElement.classList.remove("viewing-modal");
+    enlarged = null;
+    pop.innerHTML = "";
+  });
+  pop.addEventListener("click", (e) => {
+    if (e.target === pop) {
+      const r = pop.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+        pop.close();
+    }
+  });
+  root.addEventListener("click", (e) => {
+    if (e.target.closest('[data-do="retry"]')) return route();
+    const link = e.target.closest('a[href^="#"]');
+    if (link && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      if (link.hasAttribute("data-neighbour")) {
+        history.replaceState(history.state, "", link.getAttribute("href"));
+        route();
+      } else go(link.getAttribute("href"));
+      return;
+    }
+    const b = e.target.closest("[data-do]");
+    if (!b) return;
+    const n = Number(b.dataset.n),
+      op = b.dataset.do;
+    const focused = b === root.activeElement && b.matches(":focus-visible");
+    switch (op) {
+      case "images":
+      case "list": {
+        imageView = op === "images";
+        if (!imageView) delete settings.artists.stored;
+        $(".modes").outerHTML = artistMode();
+        settings.artists.limit = limits.artists;
+        results();
+        if (focused) $('[data-do="' + op + '"]').focus({ preventScroll: true });
+        break;
+      }
+      case "find":
+        find();
+        break;
+      case "desk":
+        desk();
+        break;
+      case "close":
+        pop.close();
+        break;
+      case "step":
+        step(n);
+        break;
+      case "photo":
+        updateMedia(current + n);
+        break;
+      case "pick":
+        updateMedia(n);
+        break;
+      case "light":
+        zoom(enlarged[0], enlarged[1] + n);
+        break;
+      case "zoom":
+        zoom(b.dataset.id, n);
+        break;
+      case "save":
+        save(b);
+        break;
+      case "pin":
+        saved.set(id, current);
+        persist();
+        $(".pin-slot").innerHTML = "";
+        notify("Shortlist image updated");
+        break;
+      case "clear":
+        settings[page] = { limit: limits[page] };
+        if ($("#stored")) $("#stored").checked = false;
+        $$("[data-filter]").forEach((x) => (x.value = ""));
+        results();
+        break;
+      case "more":
+        settings[page].limit += limits[page];
+        results();
+        break;
+      case "discipline":
+        settings.artists = { limit: limits.artists, discipline: b.dataset.tag };
+        go("#artists");
+        break;
+      case "fetch":
+        loadRemote(b);
+        break;
+      case "top":
+        window.scrollTo(0, 0);
+        main.focus({ preventScroll: true });
+        break;
+      case "back":
+        if (history.state?.previous) history.back();
+        else go("#artists");
+        break;
+      case "person":
+      case "place":
+      case "show":
+        detail(op, n);
+        break;
+      case "all": {
+        const k = b.dataset.group;
+        settings[k] = { q: $("#search").value, limit: limits[k] };
+        go("#" + k);
+        break;
+      }
+    }
+    if (focused && ["step", "photo", "pick", "light", "more", "save"].includes(op)) {
+      const newButton = $$('button[data-do="' + op + '"]').find(
+        (el) => el.dataset.n === b.dataset.n && el.dataset.id === b.dataset.id,
+      );
+      newButton?.focus({ preventScroll: op !== "more" });
+    }
+  });
+  root.addEventListener("input", (e) => {
+    const b = e.target;
+    if (b.id === "search") hits(b.value);
+    if (b.dataset.filter) {
+      const s = settings[page];
+      s[b.dataset.filter] = b.value;
+      s.limit = limits[page];
+      results();
+    }
+  });
+  root.addEventListener("change", (e) => {
+    const b = e.target;
+    if (b.id === "school-wall" && displays.has(b.value)) {
+      schoolWall = b.value;
+      settings.room = { limit: limits.room };
+      $(".wall-head").outerHTML = wallHeading();
+      results();
+      $("#school-wall").focus({ preventScroll: true });
+    }
+    if (b.id === "stored") {
+      settings.artists.stored = b.checked;
+      settings.artists.limit = limits.artists;
+      results();
+    }
+    if (b.hasAttribute("data-sort")) {
+      sortBy = b.value;
+      results();
+    }
+    if (b.id === "grading") {
+      showGrades = b.checked;
+      if (page === "artists") results();
+      else {
+        main.innerHTML = shortlist();
+        $("#grading").focus({ preventScroll: true });
+      }
+    }
+    if (b.dataset.compare) {
+      const k = b.dataset.compare;
+      chosen = b.checked ? [...chosen, k].slice(0, 3) : chosen.filter((t) => t !== k);
+      main.innerHTML = shortlist();
+      root.querySelector('[data-compare="' + k + '"]')?.focus({ preventScroll: true });
+    }
+  });
+  function advance(d) {
+    if (pop.open) {
+      if (enlarged) zoom(enlarged[0], enlarged[1] + d);
+      return;
+    }
+    if (page === "room" && $("#feature").getBoundingClientRect().bottom > 100) step(d);
+    if (page === "artist" && $("#media") && byId.get(id).gallery.length > 1) updateMedia(current + d);
+  }
+  window.addEventListener("keydown", keys, { signal });
+  function keys(e) {
+    if (e.key === "Enter" && e.composedPath()[0]?.id === "search") {
+      const match = $(".hitgroup a,.hitgroup [data-n]");
+      if (match) {
+        e.preventDefault();
+        match.click();
+      }
+      return;
+    }
+    if (!pop.open && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      find();
+      return;
+    }
+    if (
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.altKey ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.composedPath()[0]?.matches?.("input,select,textarea,[contenteditable]")
+    )
+      return;
+    if (e.key === "/" && !pop.open) {
+      e.preventDefault();
+      find();
+    }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") advance(e.key === "ArrowRight" ? 1 : -1);
+  }
+  let finger;
+  root.addEventListener(
+    "touchstart",
+    (e) => {
+      const ok = e.target.closest(".lightart, .feature .photo, .artframe .photo");
+      finger = ok && e.touches.length === 1 ? e.touches[0] : null;
+    },
+    { passive: true },
+  );
+  root.addEventListener(
+    "touchend",
+    (e) => {
+      if (!finger || e.touches.length) return;
+      const dx = e.changedTouches[0].clientX - finger.clientX,
+        dy = e.changedTouches[0].clientY - finger.clientY;
+      finger = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) advance(dx > 0 ? -1 : 1);
+    },
+    { passive: true },
+  );
+  route();
+  return () => {
+    clearTimeout(timer);
+    nearby?.disconnect();
+    abort.abort();
+    history.scrollRestoration = restoration;
+    document.documentElement.classList.remove("viewing-modal");
+    hostNode.replaceChildren();
+  };
+}
+
+return Object.freeze({ mountViewingRoom });
+})();
+
+export function openRoom(host,catalogue){return RoomRuntime.mountViewingRoom(host, catalogue, ":host {\n  display: block;\n  min-height: 100dvh;\n  --bg: #fcfbf8;\n  --ink: #1e1d19;\n  --muted: #686760;\n  --hair: #d8d7cf;\n  --mat: #efeee9;\n  --serif: \"EB Garamond\", Georgia, serif;\n  --pad: clamp(28px, 4.6vw, 92px);\n  --space: clamp(24px, 3vw, 54px);\n}\n* {\n  box-sizing: border-box;\n}\n:host,\nh1,\nh2,\nh3,\np,\ndl,\ndd {\n  margin: 0;\n}\n:host {\n  font:\n    400 17px/1.45 \"Creato Display\",\n    Arial,\n    sans-serif;\n  color: var(--ink);\n  background: var(--bg);\n  text-rendering: optimizeLegibility;\n  -webkit-font-smoothing: antialiased;\n}\n\nh1,\nh2,\nh3 {\n  font-family: var(--serif);\n  font-weight: 400;\n  line-height: 1.02;\n  letter-spacing: -0.036em;\n  text-wrap: balance;\n}\nh1 {\n  font-size: clamp(56px, 5.7vw, 100px);\n}\nh2 {\n  font-size: clamp(40px, 3.6vw, 66px);\n}\nh3 {\n  font-size: clamp(26px, 2vw, 36px);\n  letter-spacing: -0.022em;\n}\nh1,\nh2,\nh3,\np,\ndd,\nspan,\na,\nbutton {\n  overflow-wrap: anywhere;\n}\na {\n  color: inherit;\n  text-decoration: none;\n}\nbutton,\ninput,\nselect {\n  font: inherit;\n  background: none;\n  color: inherit;\n  border: none;\n  padding: 0;\n  border-radius: 0;\n}\nbutton,\na,\nselect,\nsummary,\ninput[type=\"checkbox\"],\nlabel:has(input[type=\"checkbox\"]) {\n  cursor: pointer;\n  touch-action: manipulation;\n}\nbutton,\n.out,\n.primary,\n.outline,\n.endlink,\n.short,\n.actions,\n.backbar a {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 9px;\n}\nbutton {\n  text-align: left;\n}\nbutton:disabled {\n  opacity: 0.6;\n}\nsvg {\n  display: block;\n  flex-shrink: 0;\n}\nimg {\n  display: block;\n  max-width: 100%;\n}\n:focus-visible {\n  outline: 2px solid #3266a5;\n  outline-offset: 4px;\n}\nmain:focus {\n  outline: none;\n}\n::selection {\n  background: #e1dbd0;\n}\n.skip {\n  position: fixed;\n  top: -90px;\n  left: 20px;\n  background: var(--ink);\n  color: white;\n  padding: 12px;\n  z-index: 2;\n}\n.skip:focus {\n  top: 10px;\n}\n.shell {\n  max-width: 1720px;\n  width: calc(100% - var(--pad) * 2);\n  margin: auto;\n}\n.head {\n  min-height: clamp(82px, 7vw, 118px);\n  display: grid;\n  grid-template-columns: 1fr auto 1fr;\n  align-items: center;\n  gap: 30px;\n  border-bottom: 1px solid var(--hair);\n}\n.brand {\n  width: clamp(176px, 15.4vw, 270px);\n}\n.brand {\n  display: block;\n  aspect-ratio: 1800/245;\n  background-size: contain;\n  background-position: left center;\n  background-repeat: no-repeat;\n}\nnav,\n#utilities,\nnav a,\n#utilities a,\n.wall-head > div,\n.filters,\n.control,\n.counter,\n.arrows,\n.bar,\n.pagehead,\n.summary,\n.backbar,\n.caption,\n.compare-head,\n.lightbar,\nfooter {\n  display: flex;\n  align-items: center;\n}\nnav,\n#utilities {\n  gap: clamp(16px, 2.1vw, 50px);\n  font-size: clamp(15px, 1.18vw, 21px);\n  font-weight: 500;\n  white-space: nowrap;\n}\n#utilities {\n  justify-content: flex-end;\n  gap: clamp(12px, 1.5vw, 28px);\n}\nnav a,\n#utilities a,\n#utilities button {\n  position: relative;\n  min-height: 46px;\n}\nnav a:after,\n#utilities a:after {\n  content: \"\";\n  position: absolute;\n  bottom: 5px;\n  left: 0;\n  right: 0;\n  height: 1px;\n  background: currentColor;\n  transform: scaleX(0);\n  transform-origin: left;\n  transition: transform 0.2s;\n}\nnav a[aria-current]:after,\nnav a:hover:after,\n#utilities a[aria-current]:after {\n  transform: scaleX(1);\n}\n.short b {\n  font-weight: 500;\n  font-variant-numeric: tabular-nums;\n}\n#utilities svg {\n  width: 21px;\n  height: 21px;\n}\nmain {\n  min-height: 70vh;\n}\n.feature {\n  display: grid;\n  grid-template-columns: minmax(0, 1.59fr) minmax(0, 1fr);\n  gap: clamp(38px, 5.3vw, 96px);\n  padding: var(--space) 0;\n}\n.photo {\n  width: 100%;\n  position: relative;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  background: var(--mat);\n  cursor: zoom-in;\n  overflow: hidden;\n}\n.photo img {\n  width: 100%;\n  height: 100%;\n  object-fit: contain;\n}\n.feature .photo {\n  aspect-ratio: 1.5;\n  align-self: center;\n}\n.expand {\n  position: absolute;\n  bottom: 14px;\n  right: 14px;\n  width: 40px;\n  height: 40px;\n  background: #fcfbf8e8;\n  color: var(--ink);\n  display: grid;\n  place-items: center;\n  transition: background 0.2s;\n}\n.expand svg {\n  width: 20px;\n}\n.photo:hover .expand {\n  background: white;\n}\n.essay {\n  display: flex;\n  flex-direction: column;\n  justify-content: space-between;\n  padding: clamp(6px, 1vw, 19px) 0 0;\n  max-width: 545px;\n}\n.intro {\n  margin: auto 0;\n}\n.kicker {\n  display: flex;\n  gap: 14px;\n  align-items: center;\n  font-size: clamp(13px, 1vw, 17px);\n  font-weight: 500;\n  letter-spacing: 0.065em;\n  text-transform: uppercase;\n}\n.kicker i {\n  height: 1px;\n  width: 26px;\n  background: #918f87;\n}\n.intro h1,\n.info h1 {\n  font-size: clamp(50px, 4.85vw, 90px);\n  line-height: 0.96;\n  margin: clamp(18px, 1.65vw, 30px) 0;\n  letter-spacing: -0.041em;\n  text-wrap: pretty;\n}\n.intro p,\n.info > p,\n.comp > p,\n.meta p {\n  font-size: clamp(17px, 1.27vw, 22px);\n  line-height: 1.5;\n  color: #474640;\n  max-width: 43ch;\n}\n.actions {\n  flex-wrap: wrap;\n  gap: clamp(14px, 2.1vw, 39px);\n  margin-top: clamp(21px, 2.05vw, 40px);\n  justify-content: flex-start;\n}\n.primary,\n.outline {\n  padding: 0 23px;\n  min-height: 49px;\n  font-size: 17px;\n  gap: 22px;\n  font-weight: 500;\n  transition:\n    background 0.16s,\n    color 0.16s;\n  letter-spacing: 0.005em;\n}\n.primary,\n.outline:hover {\n  background: var(--ink);\n  color: #fff;\n}\n.primary:hover {\n  background: #46453f;\n}\n.primary svg,\n.outline svg {\n  width: 21px;\n}\n.outline {\n  border: 1px solid var(--ink);\n}\n.save {\n  min-width: 43px;\n  min-height: 45px;\n  flex-shrink: 0;\n}\n.save.full {\n  font-size: 17px;\n  font-weight: 500;\n}\n.save:hover,\n.out:hover,\n#utilities button:hover,\n.arrows button:hover,\n.backbar a:hover,\n.backbar button:hover,\n.endlink:hover,\nfooter a:hover,\nfooter button:hover {\n  color: var(--muted);\n}\n.control,\n.caption {\n  justify-content: space-between;\n  gap: 12px;\n  margin-top: clamp(22px, 2.4vw, 56px);\n}\n.counter {\n  gap: 14px;\n  font-size: 15px;\n  font-variant-numeric: tabular-nums;\n  font-weight: 500;\n}\n.counter span {\n  width: clamp(88px, 8vw, 158px);\n  height: 1px;\n  background: #d4d2cc;\n}\n.counter i {\n  display: block;\n  background: var(--ink);\n  height: 1px;\n}\n.arrows {\n  gap: 7px;\n  margin-right: -9px;\n}\n.arrows button,\n.close {\n  width: 46px;\n  height: 44px;\n}\n.arrows svg {\n  width: 28px;\n  height: 28px;\n  stroke-width: 1.25;\n}\n.wall {\n  border-top: 1px solid var(--hair);\n}\n.wall-head {\n  padding: clamp(27px, 2.35vw, 48px) 0 clamp(20px, 1.85vw, 38px);\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n}\n.wall-head > div:first-child {\n  align-items: baseline;\n  gap: 21px;\n}\n.wall-head > div:first-child span,\n.pagehead p,\n.load span,\n.summary,\n.caption,\n.entry span,\nsmall,\nfooter,\n.tile p,\n.compare-pick p {\n  font-size: 16px;\n  color: var(--muted);\n  line-height: 1.45;\n}\n.filters {\n  gap: clamp(18px, 2vw, 38px);\n  flex-wrap: wrap;\n}\n.select {\n  display: inline-flex;\n  position: relative;\n  max-width: 100%;\n}\nselect {\n  appearance: none;\n  -webkit-appearance: none;\n  min-height: 42px;\n  padding-right: 26px;\n  font-size: 16px;\n  font-weight: 500;\n  field-sizing: content;\n  max-width: 100%;\n}\n.select svg {\n  position: absolute;\n  right: 0;\n  top: 50%;\n  transform: translateY(-50%);\n  width: 17px;\n  height: 17px;\n  pointer-events: none;\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 44px clamp(17px, 1.7vw, 35px);\n}\narticle {\n  position: relative;\n  min-width: 0;\n}\n.tile {\n  display: block;\n}\n.tile img {\n  width: 100%;\n  aspect-ratio: 1.25;\n  object-fit: cover;\n  background: var(--mat);\n  transition: opacity 0.2s;\n}\n.tile:hover img {\n  opacity: 0.9;\n}\n.tile h3 {\n  padding-top: 17px;\n  margin-right: 36px;\n}\n.tile p {\n  margin-top: 6px;\n}\n\n.grid article {\n  display: grid;\n  grid-template-columns: 1fr;\n  align-items: start;\n}\n.grid article .save {\n  position: relative;\n  justify-self: end;\n  grid-area: 1/1;\n  margin-top: 80%;\n  right: -10px;\n  transform: translateY(5px);\n}\n.grid article .tile {\n  grid-area: 1/1;\n}\n.load,\n.blank {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  flex-direction: column;\n  gap: 15px;\n  padding: 50px 0;\n}\n.endlink {\n  justify-content: space-between;\n  border-top: 1px solid var(--hair);\n  width: 100%;\n  padding: 28px 0 0;\n  font: 400 clamp(26px, 2.2vw, 44px) / 1.05 var(--serif);\n  letter-spacing: -0.023em;\n  margin-top: var(--space);\n}\n.endlink svg {\n  width: 32px;\n  height: 32px;\n  stroke-width: 1.25;\n}\nfooter.shell {\n  border-top: 1px solid var(--hair);\n  gap: 28px;\n  margin: 80px auto 0;\n  padding: 28px 0 36px;\n  font-size: 15px;\n}\nfooter span {\n  margin-right: auto;\n}\n.pagehead {\n  padding: clamp(48px, 5vw, 90px) 0 var(--space);\n  justify-content: space-between;\n  align-items: baseline;\n  gap: 10px;\n}\n.pagehead p {\n  font-size: 18px;\n}\n.bar {\n  border-block: 1px solid var(--hair);\n  padding: 13px 0;\n  gap: 18px;\n  justify-content: space-between;\n  flex-wrap: wrap;\n}\n.field {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  flex: 1 1 265px;\n  min-height: 42px;\n}\n.field input {\n  width: 100%;\n  min-width: 0;\n  flex: 1;\n}\n.field input::placeholder {\n  color: var(--muted);\n}\n.grade-switch,\n.compare-pick label {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 16px;\n  min-height: 42px;\n}\ninput[type=\"checkbox\"] {\n  width: 17px;\n  height: 17px;\n  accent-color: var(--ink);\n  margin: 0;\n}\n.summary {\n  justify-content: space-between;\n  min-height: 55px;\n}\n.under {\n  text-decoration: underline;\n  text-underline-offset: 4px;\n}\n.row,\n.listitem,\n.entry,\n.participants > div,\n.quick a,\n.hitgroup > * {\n  border-bottom: 1px solid var(--hair);\n}\n.row {\n  display: flex;\n  align-items: center;\n  gap: 15px;\n}\n.artistrow,\n.listitem {\n  display: grid;\n  align-items: center;\n  flex: 1;\n  gap: 18px;\n  padding: 21px 0;\n}\n.artistrow {\n  grid-template-columns: minmax(0, 1.1fr) 1fr minmax(200px, 0.84fr);\n}\n.artistrow.rated {\n  grid-template-columns: minmax(0, 1.1fr) 1fr minmax(200px, 0.84fr) 64px;\n}\n.listitem {\n  grid-template-columns: minmax(220px, 0.65fr) 1.3fr minmax(0, 1fr) 30px;\n  width: 100%;\n  padding-block: 27px;\n}\n.listitem small,\n.entry small,\n.entry span,\n.linked small,\n.participants small {\n  display: block;\n  margin-top: 4px;\n}\n.row:hover,\n.listitem:hover,\n.hitgroup > *:hover,\n.quick a:hover,\n.linked button:hover,\n.participants > div:hover {\n  background: var(--mat);\n}\n.row span,\n.listitem > span {\n  color: #55544e;\n  font-size: 16px;\n}\n.row .save {\n  margin-right: -9px;\n}\n.out {\n  font-weight: 500;\n  gap: 5px;\n  text-decoration: underline;\n  text-underline-offset: 4px;\n  text-decoration-color: #b7b6ad;\n  justify-content: flex-start;\n  max-width: 100%;\n}\n.out svg,\n.linked svg,\n.participants svg,\n.comp h3 svg {\n  width: 16px;\n  height: 16px;\n  display: inline-block;\n  vertical-align: middle;\n}\n.backbar {\n  padding: 24px 0;\n  justify-content: space-between;\n  min-height: 78px;\n}\n.profile {\n  display: grid;\n  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);\n  gap: 5vw;\n  align-items: start;\n}\n#media {\n  position: sticky;\n  top: 20px;\n}\n.artframe,\n.cmp-img {\n  height: clamp(330px, 39vw, 69vh);\n  background: var(--mat);\n  display: flex;\n}\n.artframe .photo,\n.cmp-img .photo {\n  height: 100%;\n  width: 100%;\n}\n.remote {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  flex-direction: column;\n  gap: 18px;\n  text-align: center;\n  padding: 22px;\n  overflow: auto;\n}\n.remote h3 {\n  font-size: clamp(34px, 3vw, 54px);\n}\n.remote p {\n  color: var(--muted);\n}\n.caption {\n  margin-top: 8px;\n  color: var(--ink);\n  min-height: 44px;\n}\n.strip {\n  display: grid;\n  grid-template-columns: repeat(10, 1fr);\n  gap: 7px;\n  margin-top: 12px;\n}\n.strip button {\n  aspect-ratio: 1;\n  min-width: 0;\n}\n.strip img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n.strip [aria-pressed=\"true\"] {\n  outline: 1px solid var(--ink);\n  outline-offset: 3px;\n}\n.info {\n  padding-top: 5px;\n}\n.info h1 {\n  font-size: clamp(46px, 4vw, 80px);\n}\n.info .actions {\n  margin-top: 16px;\n}\ndl {\n  margin: 26px 0;\n  border-top: 1px solid var(--hair);\n}\ndl > div {\n  display: grid;\n  grid-template-columns: 30% 1fr;\n  gap: 12px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--hair);\n  font-size: 16px;\n}\ndt {\n  color: var(--muted);\n}\n.linked button {\n  display: block;\n  width: 100%;\n  border-bottom: 1px solid var(--hair);\n  font: 400 27px/1.15 var(--serif);\n  padding: 13px 0;\n}\n.linked button small {\n  font:\n    400 15px/1.4 \"Creato Display\",\n    sans-serif;\n  margin: 0 0 4px;\n}\ndetails {\n  border-bottom: 1px solid var(--hair);\n}\nsummary {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  list-style: none;\n  padding: 17px 0;\n  font-weight: 500;\n}\nsummary::-webkit-details-marker {\n  display: none;\n}\nsummary em {\n  font-size: 15px;\n  color: var(--muted);\n  font-weight: 400;\n  font-style: normal;\n}\nsummary svg {\n  margin-left: auto;\n  width: 18px;\n}\ndetails[open] summary svg {\n  transform: rotate(45deg);\n}\n.fold {\n  padding: 0 0 20px;\n  display: grid;\n  gap: 12px;\n}\n.entry {\n  padding: 0 0 14px;\n}\n.entry small {\n  margin: 0 0 5px;\n  text-transform: capitalize;\n}\n.entry:last-child {\n  border: 0;\n}\n.live {\n  margin-top: 26px;\n}\n\n.compare-head {\n  border-top: 1px solid var(--hair);\n  padding: 28px 0 22px;\n  justify-content: space-between;\n  gap: 12px;\n  flex-wrap: wrap;\n}\n.compare-head h2 {\n  font-size: clamp(34px, 3.1vw, 52px);\n}\n.compare {\n  display: grid;\n  gap: var(--space);\n  align-items: start;\n}\n.cols1 {\n  max-width: 740px;\n  margin: auto;\n}\n.cols2 {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n.cols3 {\n  grid-template-columns: repeat(3, minmax(0, 1fr));\n}\n.cmp-img {\n  height: clamp(260px, 26vw, 55vh);\n}\n.cols2 .cmp-img,\n.cols1 .cmp-img {\n  height: clamp(330px, 32vw, 58vh);\n}\n.cmp-title {\n  display: flex;\n  align-items: start;\n  justify-content: space-between;\n  margin-top: 18px;\n  gap: 10px;\n}\n.cmp-title h3 {\n  font-size: clamp(30px, 2.6vw, 52px);\n}\n.cmp-title .save {\n  margin: -4px -10px 0 0;\n}\n.comp dl {\n  margin: 18px 0;\n}\n.comp .out {\n  margin-top: 20px;\n}\n.rating p,\n.comp > p {\n  margin-bottom: 12px;\n}\n.compare-pick {\n  padding: 0 0 28px;\n  display: flex;\n  gap: 6px 30px;\n  flex-wrap: wrap;\n  align-items: center;\n}\n.compare-pick > div {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.compare-pick label {\n  flex-wrap: wrap;\n}\n.compare-pick p {\n  width: 100%;\n}\n.compare-pick small {\n  font-size: 14px;\n}\ndialog {\n  padding: 42px;\n  border: 0;\n  color: var(--ink);\n  background: var(--bg);\n  width: min(91vw, 660px);\n  max-height: 85vh;\n  overscroll-behavior: contain;\n}\ndialog::backdrop {\n  background: rgba(18, 17, 15, 0.46);\n}\n.close {\n  position: absolute;\n  top: 14px;\n  right: 14px;\n  z-index: 2;\n}\ndialog h2 {\n  font-size: clamp(42px, 3.4vw, 60px);\n  margin: 22px 0;\n}\ndialog .meta {\n  margin: 16px 0;\n}\ndialog.detail h3 {\n  margin: 32px 0 10px;\n}\ndialog .actions {\n  margin-top: 23px;\n}\ndialog.light {\n  width: 100vw;\n  height: 100dvh;\n  max-height: none;\n  max-width: none;\n  background: #131311;\n  color: var(--bg);\n  padding: 25px 5vw;\n  overflow: hidden;\n}\n.light[open] {\n  display: grid;\n  grid-template-rows: minmax(0, 1fr) auto;\n}\n.light .close {\n  background: #131311db;\n}\n.lightart {\n  height: 100%;\n  min-height: 0;\n}\n.lightart img {\n  width: 100%;\n  height: 100%;\n  object-fit: contain;\n}\n.lightbar {\n  justify-content: space-between;\n  gap: 14px;\n  padding-top: 22px;\n}\n.lightbar span {\n  font-size: 15px;\n}\n.lightbar h3 {\n  margin-bottom: 6px;\n}\n.participants > div,\n.quick a,\n.hitgroup > * {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 12px 0;\n  width: 100%;\n}\n.quick small {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n}\n.find h2 {\n  margin: 0 0 26px;\n}\n.find .field {\n  min-height: 52px;\n  font-size: 20px;\n  border-bottom: 1px solid var(--ink);\n}\n.find input:focus-visible {\n  outline: none;\n}\n.find .field:focus-within {\n  border-bottom-color: var(--ink);\n}\n.hitgroup {\n  margin-top: 24px;\n}\n.hitgroup > button:first-child {\n  font-weight: 500;\n  color: var(--muted);\n  font-size: 15px;\n}\n.hitgroup small {\n  max-width: 44%;\n  text-align: right;\n  font-size: 15px;\n}\n#message {\n  position: fixed;\n  bottom: 25px;\n  left: 50%;\n  transform: translateX(-50%);\n  opacity: 0;\n  pointer-events: none;\n  transition: opacity 0.2s;\n  padding: 11px 19px;\n  background: var(--ink);\n  color: #fff;\n  max-width: 90vw;\n  width: max-content;\n  z-index: 5;\n}\n#message.show {\n  opacity: 1;\n}\n@media (min-width: 1550px) {\n  :host {\n    font-size: 19px;\n  }\n  .essay {\n    max-width: 605px;\n  }\n  .primary,\n  .outline {\n    min-height: 54px;\n    font-size: 19px;\n  }\n}\n@media (max-width: 1220px) {\n  .feature {\n    gap: 3.8vw;\n    grid-template-columns: minmax(0, 1.44fr) minmax(0, 1fr);\n  }\n  .intro h1 {\n    font-size: clamp(46px, 4.7vw, 59px);\n  }\n  .intro p,\n  .info > p {\n    font-size: 16px;\n    line-height: 1.45;\n  }\n  .kicker {\n    font-size: 12px;\n    gap: 10px;\n  }\n  .control {\n    margin-top: 13px;\n  }\n  .essay {\n    padding: 0;\n  }\n  .intro h1 {\n    margin: 15px 0;\n  }\n  .intro .actions {\n    margin-top: 18px;\n  }\n  .head {\n    gap: 20px;\n  }\n  nav {\n    gap: 2vw;\n  }\n  .primary,\n  .outline {\n    min-height: 46px;\n    font-size: 16px;\n    padding: 0 18px;\n  }\n  .brand {\n    width: 172px;\n  }\n  .filters {\n    gap: 15px;\n  }\n  .bar {\n    gap: 6px 20px;\n  }\n  .grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n  .compare .remote {\n    padding: 10px;\n  }\n  #utilities {\n    gap: 17px;\n  }\n}\n@media (max-width: 1140px) {\n  #utilities span {\n    display: none;\n  }\n}\n@media (max-width: 1040px) {\n  :host {\n    --pad: 3.4vw;\n  }\n  #utilities span {\n    display: none;\n  }\n  .head {\n    grid-template-columns: auto 1fr auto;\n  }\n  nav {\n    justify-content: center;\n    gap: 2.5vw;\n  }\n  #utilities a,\n  #utilities button {\n    min-width: 33px;\n  }\n  .feature {\n    gap: 3.5vw;\n    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);\n  }\n  .feature .photo {\n    aspect-ratio: auto;\n    align-self: stretch;\n    min-height: 375px;\n  }\n  .feature .photo img {\n    position: absolute;\n    inset: 0;\n  }\n  .intro h1 {\n    font-size: clamp(44px, 5vw, 56px);\n  }\n  .profile {\n    gap: 3.5vw;\n    grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);\n  }\n  .pagehead {\n    align-items: start;\n    flex-direction: column;\n  }\n  .listitem {\n    grid-template-columns: 180px 1fr 1fr 24px;\n  }\n  .artistrow.rated {\n    grid-template-columns: 1.25fr 0.9fr 1fr 46px;\n  }\n  .artistrow {\n    grid-template-columns: 1.25fr 0.9fr 1fr;\n  }\n  .cols3 .cmp-title {\n    min-height: 95px;\n  }\n  .comp dl > div {\n    display: block;\n  }\n  .strip {\n    gap: 4px;\n  }\n  .strip [aria-pressed=\"true\"] {\n    outline-offset: 1px;\n  }\n  .bar {\n    display: block;\n  }\n  .bar .filters {\n    gap: 10px 24px;\n  }\n}\n@media (max-width: 810px) {\n  :host {\n    --pad: 5vw;\n    --space: 24px;\n  }\n  .head {\n    grid-template-columns: 1fr auto;\n    gap: 0;\n    min-height: 0;\n    padding-top: 9px;\n  }\n  .brand {\n    width: 180px;\n  }\n  nav {\n    grid-row: 2;\n    grid-column: 1/-1;\n    justify-content: flex-start;\n    gap: 6vw;\n    font-size: 16px;\n  }\n  nav a {\n    min-height: 50px;\n  }\n  nav a:after {\n    bottom: -1px;\n    height: 2px;\n  }\n  .feature,\n  .profile {\n    display: block;\n  }\n  .feature .photo {\n    aspect-ratio: 1.5;\n    min-height: 0;\n  }\n  .essay {\n    max-width: none;\n    padding-top: 25px;\n  }\n  .intro h1,\n  .info h1 {\n    font-size: clamp(44px, 7vw, 64px);\n    line-height: 1;\n  }\n  .intro p,\n  .info > p {\n    max-width: 64ch;\n    font-size: 17px;\n  }\n  .control {\n    margin-top: 18px;\n  }\n  .wall-head {\n    display: block;\n    padding: 24px 0 14px;\n  }\n  .wall-head > div:first-child {\n    gap: 14px;\n  }\n  .wall-head .filters {\n    margin-top: 8px;\n    gap: 25px;\n  }\n  .grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    row-gap: 30px;\n  }\n  #media {\n    position: static;\n  }\n  .info {\n    margin-top: 30px;\n  }\n  .artframe {\n    height: clamp(290px, 60vw, 57vh);\n  }\n  .caption {\n    margin-top: 2px;\n  }\n  .backbar {\n    padding: 13px 0;\n    min-height: 56px;\n  }\n  .listitem {\n    grid-template-columns: 1fr 35px;\n    gap: 6px;\n  }\n  .listitem svg {\n    grid-column: 2;\n    grid-row: 1/4;\n    justify-self: end;\n  }\n  .listitem small {\n    display: inline;\n    margin-left: 8px;\n  }\n  .artistrow,\n  .artistrow.rated {\n    grid-template-columns: 1fr auto;\n    gap: 5px 10px;\n    align-items: center;\n  }\n  .artistrow > span {\n    grid-column: 1;\n  }\n  .artistrow strong {\n    grid-column: 2;\n    grid-row: 1/4;\n  }\n  .artistrow h3 {\n    font-size: 29px;\n  }\n  .comp .remote .outline {\n    padding: 8px;\n    font-size: 15px;\n    gap: 6px;\n  }\n  .compare.cols3 {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .cols3 .cmp-title {\n    min-height: auto;\n  }\n  .cmp-title {\n    gap: 0;\n  }\n  .cmp-title h3 {\n    font-size: 27px;\n  }\n  .comp .cmp-img {\n    height: 34vw;\n  }\n  .compare {\n    gap: 24px 17px;\n  }\n  .pagehead {\n    padding: 36px 0 24px;\n  }\n  footer.shell {\n    margin-top: 50px;\n    flex-wrap: wrap;\n    gap: 12px 24px;\n  }\n  footer span {\n    width: 100%;\n  }\n}\n@media (max-width: 560px) {\n  :host {\n    --space: 19px;\n  }\n  :host {\n    font-size: 16px;\n  }\n  .brand {\n    width: clamp(145px, 44.5vw, 182px);\n  }\n  #utilities {\n    gap: 10px;\n  }\n  #utilities svg {\n    width: 22px;\n    height: 22px;\n  }\n  nav {\n    justify-content: space-between;\n    gap: 6px;\n    font-size: clamp(13px, 3.7vw, 16px);\n  }\n  nav a {\n    min-height: 45px;\n  }\n  .expand {\n    width: 33px;\n    height: 33px;\n    bottom: 10px;\n    right: 10px;\n  }\n  .expand svg {\n    width: 17px;\n  }\n  .essay {\n    padding-top: 23px;\n  }\n  .kicker {\n    font-size: 12px;\n  }\n  .intro h1,\n  .info h1 {\n    font-size: clamp(39px, 11.45vw, 56px);\n    margin: 13px 0;\n    text-wrap: balance;\n  }\n  .intro p,\n  .info > p {\n    font-size: 16px;\n    line-height: 1.45;\n  }\n  .control {\n    margin-top: 10px;\n  }\n  .intro .actions {\n    gap: 25px;\n  }\n  .wall-head h2 {\n    font-size: 36px;\n  }\n  .wall-head > div:first-child {\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 6px 12px;\n  }\n  .wall-head > div:first-child span {\n    font-size: 14px;\n  }\n  .wall-head .filters {\n    gap: 6px 20px;\n  }\n  select,\n  .grade-switch {\n    font-size: 15px;\n  }\n  .grid {\n    column-gap: 14px;\n  }\n  .grid .tile h3 {\n    font-size: 23px;\n    margin-right: 22px;\n    padding-top: 14px;\n  }\n  .grid .tile p {\n    font-size: 14px;\n    line-height: 1.35;\n  }\n  .grid article .save {\n    min-width: 38px;\n    right: -10px;\n    transform: translateY(1px);\n  }\n  .grid .save svg {\n    width: 18px;\n  }\n  .pagehead h1 {\n    font-size: 51px;\n  }\n  .pagehead p {\n    font-size: 16px;\n  }\n  .bar .filters {\n    gap: 0 20px;\n  }\n  .caption {\n    font-size: 14px;\n  }\n  .caption .arrows {\n    gap: 0;\n  }\n  .strip {\n    grid-template-columns: repeat(5, 1fr);\n    gap: 8px;\n  }\n  .strip [aria-pressed=\"true\"] {\n    outline-offset: 2px;\n  }\n  dialog {\n    padding: 35px 22px 26px;\n  }\n  dialog h2 {\n    font-size: 36px;\n  }\n  .find h2 {\n    font-size: 32px;\n    margin-right: 26px;\n  }\n  .find .field {\n    font-size: 16px;\n  }\n  .field {\n    gap: 7px;\n  }\n  .field svg {\n    width: 19px;\n  }\n  dialog.light {\n    padding: 54px var(--pad) 20px;\n  }\n  .lightbar h3 {\n    font-size: 24px;\n  }\n  .lightbar span {\n    font-size: 14px;\n  }\n  .lightbar .arrows {\n    gap: 0;\n  }\n  .lightbar .arrows button {\n    width: 40px;\n  }\n  .lightbar .arrows svg {\n    width: 23px;\n  }\n  .close {\n    top: 5px;\n    right: 5px;\n  }\n  .hitgroup small {\n    font-size: 13px;\n  }\n  .compare.cols2,\n  .compare.cols3 {\n    display: flex;\n    overflow-x: auto;\n    scroll-snap-type: x mandatory;\n    padding: 4px 0 13px;\n  }\n  .compare .comp {\n    flex: 0 0 86%;\n    scroll-snap-align: start;\n  }\n  .comp .cmp-img {\n    height: 61vw;\n  }\n  .comp dl > div {\n    display: grid;\n  }\n  .compare-pick > div {\n    width: 100%;\n    justify-content: space-between;\n  }\n  .compare-pick label {\n    gap: 5px 10px;\n  }\n  .compare-pick small {\n    display: block;\n    width: 100%;\n    padding-left: 27px;\n  }\n  .backbar {\n    gap: 10px;\n  }\n  .backbar button,\n  .backbar a {\n    min-height: 42px;\n    font-size: 15px;\n  }\n  .load {\n    padding: 32px 0;\n  }\n  .listitem small {\n    display: block;\n    margin-left: 0;\n  }\n  .row .save {\n    align-self: flex-start;\n    margin-top: 12px;\n  }\n  .remote {\n    padding: 12px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  * {\n    transition: none !important;\n  }\n}\n\n.across {\n  margin-top: 38px;\n  padding-top: 27px;\n  border-top: 1px solid var(--hair);\n}\n.across h3 {\n  font-size: 32px;\n  margin-bottom: 13px;\n}\n.across button {\n  display: flex;\n  width: 100%;\n  min-height: 48px;\n  border-bottom: 1px solid var(--hair);\n  text-align: left;\n  gap: 12px;\n}\n.across small {\n  margin-left: auto;\n  font-size: 15px;\n}\n.across button svg {\n  width: 19px;\n}\n.across button:hover {\n  background: var(--mat);\n}\n.keep {\n  white-space: nowrap;\n}\n.compact {\n  display: none;\n}\n.cmp-more > p {\n  font-size: 17px;\n  line-height: 1.5;\n  margin-bottom: 20px;\n}\n@media (max-width: 560px) {\n  .compare.cols2,\n  .compare.cols3 {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    gap: 28px 15px;\n    overflow: visible;\n  }\n  .compare:not(.cols1) .comp .cmp-img {\n    height: 35vw;\n  }\n  .compare:not(.cols1) .cmp-more {\n    display: none;\n  }\n  .compare:not(.cols1) .compact {\n    display: block;\n  }\n  .compare:not(.cols1) .cmp-title {\n    display: block;\n    margin: 15px 0 0;\n  }\n  .compare:not(.cols1) .cmp-title h3 {\n    font-size: clamp(22px, 6vw, 30px);\n    text-wrap: pretty;\n  }\n  .compare:not(.cols1) .cmp-title svg:not(button svg) {\n    display: none;\n  }\n  .compare:not(.cols1) .cmp-title button {\n    position: absolute;\n    top: 5px;\n    right: 5px;\n    margin: 0;\n    min-width: 33px;\n    min-height: 34px;\n    background: var(--bg);\n  }\n  .compare:not(.cols1) .cmp-title button svg {\n    width: 19px;\n  }\n  .compact p {\n    font-size: 15px;\n    color: #505049;\n    line-height: 1.4;\n    margin-top: 9px;\n  }\n  .compare .expand {\n    display: none;\n  }\n  .compare:not(.cols1) .remote {\n    gap: 6px;\n    padding: 24px 5px 0;\n  }\n  .compare:not(.cols1) .remote .out {\n    font-size: 14px;\n    margin-top: 2px;\n  }\n  .compare:not(.cols1) .remote .outline {\n    border: 0;\n    font-size: 15px;\n    padding: 4px;\n    text-align: center;\n  }\n  .compare:not(.cols1) .remote .outline svg {\n    display: none;\n  }\n  .compare:not(.cols1) .remote .error {\n    display: none;\n  }\n  .compare-head {\n    padding: 20px 0;\n  }\n  .compare-head h2 {\n    font-size: clamp(26px, 7vw, 34px);\n  }\n}\n\n.desk-items a {\n  min-height: 48px;\n}\n#utilities .desk {\n  min-width: 30px;\n}\n@media (max-width: 380px) {\n  #utilities {\n    gap: 4px;\n  }\n  .brand {\n    width: 40vw;\n  }\n}\n@media (max-width: 345px) {\n  .brand {\n    width: 36vw;\n  }\n  #utilities {\n    gap: 0;\n  }\n}\n\n.modes,\n.display,\n.neighbours,\n.neighbours a {\n  display: flex;\n  align-items: center;\n}\n.modes,\n.neighbours {\n  justify-content: space-between;\n  gap: 16px;\n}\n.modes {\n  padding: 13px 0;\n}\n.modes .select {\n  align-items: center;\n  gap: 8px;\n  font-size: 15px;\n  color: var(--muted);\n}\n.modes select {\n  color: var(--ink);\n}\n.display {\n  gap: 22px;\n}\n.display button {\n  min-height: 42px;\n  color: var(--muted);\n  font-size: 16px;\n}\n.display [aria-pressed=\"true\"] {\n  color: var(--ink);\n  font-weight: 500;\n  text-decoration: underline;\n  text-underline-offset: 8px;\n}\n.tile-art {\n  background: var(--mat);\n  aspect-ratio: 1.25;\n  position: relative;\n}\n.tile-art img,\n.paper {\n  position: absolute;\n  inset: 0;\n}\n.tile-art img {\n  height: 100%;\n}\n.paper {\n  display: flex;\n  padding: 8%;\n  flex-direction: column;\n  justify-content: space-between;\n  gap: 5px;\n}\n.paper span {\n  font-size: clamp(13px, 1.1vw, 17px);\n  color: var(--muted);\n}\n.paper strong {\n  font: 400 clamp(24px, 2vw, 36px) / 1.04 var(--serif);\n  letter-spacing: -0.025em;\n  overflow-wrap: anywhere;\n}\n.tile-art > img:not([src]) {\n  visibility: hidden;\n}\n.neighbours {\n  margin-top: clamp(48px, 5vw, 85px);\n  padding-top: 24px;\n  border-top: 1px solid var(--hair);\n}\n.neighbours a {\n  gap: 18px;\n  min-width: 0;\n}\n.neighbours a:last-child {\n  flex-direction: row-reverse;\n  text-align: right;\n}\n.neighbours a:hover {\n  color: var(--muted);\n}\n.neighbours h3 {\n  margin-top: 4px;\n}\n.remote h3 {\n  max-width: 14em;\n}\n.remote .kicker {\n  justify-content: center;\n}\n#popup .lightart p {\n  color: white;\n  text-align: center;\n  padding: 20vh 0;\n}\n@media (max-width: 640px) {\n  .modes {\n    padding: 6px 0;\n    flex-wrap: wrap;\n    gap: 3px 12px;\n  }\n  .modes .select {\n    font-size: 14px;\n  }\n  .display {\n    gap: 13px;\n  }\n  .paper {\n    padding: 7%;\n    gap: 3px;\n  }\n  .paper strong {\n    font-size: clamp(16px, 4.15vw, 22px);\n    line-height: 1;\n  }\n  .paper span {\n    font-size: 12px;\n    line-height: 1.15;\n  }\n  .neighbours a {\n    flex-direction: column;\n    align-items: flex-start;\n    gap: 9px;\n  }\n  .neighbours a:last-child {\n    flex-direction: column;\n    align-items: flex-end;\n  }\n  .neighbours a h3 {\n    font-size: 23px;\n  }\n  .neighbours a small {\n    font-size: 14px;\n  }\n}\n\n.pin-slot:not(:empty) {\n  padding: 4px 0 10px;\n  font-size: 16px;\n}\n.pin-slot button {\n  min-height: 38px;\n}\n@media (max-width: 810px) {\n  .linked-only:has(.remote) .artframe {\n    height: auto;\n    min-height: 220px;\n  }\n  .linked-only .remote {\n    padding: 20px 14px;\n    gap: 11px;\n  }\n  .linked-only .remote .kicker {\n    font-size: 12px;\n  }\n  .linked-only .remote h3 {\n    font-size: 30px;\n  }\n  .linked-only .remote p {\n    font-size: 15px;\n  }\n  .linked-only .info {\n    margin-top: 16px;\n  }\n}\n@media (max-width: 420px) {\n  .tile-art .paper strong {\n    font-size: 16px;\n  }\n}\n\n@media (max-width: 640px) {\n  .modes .storage-filter {\n    order: 3;\n    flex-basis: 100%;\n    min-height: 38px;\n  }\n}\n/* Show the selected school in the same type as the wall title. Keep a\n   native select over the complete label for touch, keyboard and voice. */\n.school-menu {\n  display: inline-block;\n  position: relative;\n  padding: 4px 31px 4px 0;\n  max-width: 100%;\n}\n.school-menu svg {\n  width: 20px;\n  position: absolute;\n  right: 0;\n  top: calc(50% - 10px);\n}\n.school-menu select {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  opacity: 0;\n  cursor: pointer;\n}\n.school-menu:focus-within {\n  outline: 2px solid currentColor;\n  outline-offset: 4px;\n}\n.wall-head > div:first-child { flex-wrap: wrap; }\n.wall-head > div:first-child span { white-space: nowrap; }\n.wall-head .filters { flex-shrink: 0; }\n@media (max-width: 1040px) {\n  .wall-head { flex-wrap: wrap; gap: 9px 30px; }\n}\n\n.tile img[data-near] { color: transparent; }\n\n.discovery {\n  margin-top: clamp(56px, 6vw, 106px);\n  border-top: 1px solid var(--hair);\n}\n.discovery-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 4px 24px;\n  padding: clamp(24px, 2.5vw, 44px) 0;\n}\n.discovery ul {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 0 var(--space);\n  padding: 0;\n  margin: 0;\n  list-style: none;\n}\n.discovery li {\n  position: relative;\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr);\n  align-items: center;\n  border-top: 1px solid var(--hair);\n  padding: clamp(17px, 1.7vw, 32px) 0;\n}\n.discovery .tile-art {\n  width: clamp(102px, 12vw, 216px);\n  margin-right: clamp(18px, 2vw, 34px);\n  aspect-ratio: 1.21;\n}\n.discovery .tile-art img {\n  width: 100%;\n  object-fit: contain;\n}\n/* The room's image error handler removes the image. Collapse the whole\n   column in that case, just as for an artist without a recorded artwork. */\n.discovery .tile-art:empty {\n  width: 0;\n  margin: 0;\n}\n.discovery h3 {\n  font-size: clamp(28px, 2.3vw, 42px);\n}\n.discovery a::after {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n}\n.discovery small {\n  display: block;\n  margin-top: 6px;\n}\n.discovery button,\n.discovery-cohort {\n  position: relative;\n  max-width: 100%;\n  font-size: 16px;\n}\n.discovery button {\n  min-height: 44px;\n}\n.discovery button span {\n  text-decoration: underline;\n  text-decoration-color: var(--hair);\n  text-underline-offset: 4px;\n}\n.discovery button svg {\n  width: 17px;\n  height: 17px;\n}\n.discovery a:hover,\n.discovery button:hover {\n  color: var(--muted);\n}\n.discovery button:hover span {\n  text-decoration-color: currentColor;\n}\n@media (max-width: 880px) {\n  .discovery ul {\n    grid-template-columns: minmax(0, 1fr);\n  }\n  .discovery .tile-art {\n    width: clamp(82px, 26vw, 160px);\n    margin-right: 16px;\n    aspect-ratio: 1;\n  }\n  .discovery h3 {\n    font-size: clamp(26px, 5vw, 34px);\n  }\n  .discovery small,\n  .discovery button,\n  .discovery-cohort {\n    font-size: 15px;\n  }\n}\n@media (max-width: 540px) {\n  .discovery-head {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr);\n    justify-items: start;\n    padding-bottom: 16px;\n  }\n}\n");}
